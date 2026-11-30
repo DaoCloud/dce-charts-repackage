@@ -11,14 +11,8 @@
                         "checkpoint": {
                             "type": "object",
                             "properties": {
-                                "cleanupImage": {
-                                    "type": "string"
-                                },
                                 "enabled": {
                                     "type": "boolean"
-                                },
-                                "storage": {
-                                    "type": "object"
                                 }
                             }
                         },
@@ -69,6 +63,17 @@
                                 },
                                 "tolerations": {
                                     "type": "array"
+                                }
+                            }
+                        },
+                        "dgdrV1Beta2": {
+                            "type": "object",
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean"
+                                },
+                                "plannerLiveRetune": {
+                                    "type": "boolean"
                                 }
                             }
                         },
@@ -135,6 +140,29 @@
                                 "metrics": {
                                     "type": "object",
                                     "properties": {
+                                        "podMonitors": {
+                                            "type": "object",
+                                            "properties": {
+                                                "enabled": {
+                                                    "type": [
+                                                        "boolean",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "frontendPath": {
+                                                    "type": "string"
+                                                },
+                                                "labels": {
+                                                    "type": "object",
+                                                    "additionalProperties": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "nixlTelemetry": {
+                                                    "type": "boolean"
+                                                }
+                                            }
+                                        },
                                         "prometheusEndpoint": {
                                             "type": "string"
                                         }
@@ -201,8 +229,74 @@
                                 }
                             }
                         },
+                        "grovePreflight": {
+                            "type": "object",
+                            "properties": {
+                                "activeDeadlineSeconds": {
+                                    "type": "integer"
+                                },
+                                "affinity": {
+                                    "type": "object"
+                                },
+                                "deploymentName": {
+                                    "type": "string"
+                                },
+                                "enabled": {
+                                    "type": "boolean"
+                                },
+                                "image": {
+                                    "type": "string"
+                                },
+                                "imagePullSecrets": {
+                                    "type": "array"
+                                },
+                                "namespace": {
+                                    "type": "string"
+                                },
+                                "podSecurityContext": {
+                                    "type": [
+                                        "object",
+                                        "null"
+                                    ]
+                                }
+                            }
+                        },
                         "imagePullSecrets": {
                             "type": "array"
+                        },
+                        "lpx": {
+                            "type": "object",
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean"
+                                },
+                                "modelRegistryURL": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "metricsService": {
+                            "type": "object",
+                            "properties": {
+                                "enabled": {
+                                    "type": [
+                                        "boolean",
+                                        "null"
+                                    ]
+                                },
+                                "labels": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                        "type": "string"
+                                    }
+                                },
+                                "ports": {
+                                    "type": "array"
+                                },
+                                "type": {
+                                    "type": "string"
+                                }
+                            }
                         },
                         "modelExpressURL": {
                             "type": "string"
@@ -234,6 +328,73 @@
                         },
                         "upgradeCRD": {
                             "type": "boolean"
+                        },
+                        "upgradePreflight": {
+                            "type": "object",
+                            "properties": {
+                                "checks": {
+                                    "type": "object",
+                                    "properties": {
+                                        "upgradePath": {
+                                            "type": "object",
+                                            "properties": {
+                                                "job": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "activeDeadlineSeconds": {
+                                                            "type": "integer"
+                                                        },
+                                                        "affinity": {
+                                                            "type": "object"
+                                                        },
+                                                        "image": {
+                                                            "type": "string"
+                                                        },
+                                                        "imagePullSecrets": {
+                                                            "type": "array"
+                                                        },
+                                                        "podSecurityContext": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    }
+                                                },
+                                                "unsupportedDowngradeOverride": {
+                                                    "type": "string"
+                                                },
+                                                "unsupportedUpgradeOverride": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "job": {
+                                    "type": "object",
+                                    "properties": {
+                                        "activeDeadlineSeconds": {
+                                            "type": "integer"
+                                        },
+                                        "affinity": {
+                                            "type": "object"
+                                        },
+                                        "image": {
+                                            "type": "string"
+                                        },
+                                        "imagePullSecrets": {
+                                            "type": "array"
+                                        },
+                                        "podSecurityContext": {
+                                            "type": [
+                                                "object",
+                                                "null"
+                                            ]
+                                        }
+                                    }
+                                }
+                            }
                         },
                         "webhook": {
                             "type": "object",
@@ -423,6 +584,14 @@
                                 }
                             }
                         },
+                        "snapshot": {
+                            "type": "object",
+                            "properties": {
+                                "install": {
+                                    "type": "boolean"
+                                }
+                            }
+                        },
                         "volcano-scheduler": {
                             "type": "object",
                             "properties": {
@@ -438,6 +607,24 @@
                     "properties": {
                         "affinity": {
                             "type": "object"
+                        },
+                        "config": {
+                            "type": "object",
+                            "properties": {
+                                "server": {
+                                    "type": "object",
+                                    "properties": {
+                                        "healthProbes": {
+                                            "type": "object",
+                                            "properties": {
+                                                "enable": {
+                                                    "type": "boolean"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         },
                         "crdInstaller": {
                             "type": "object",
@@ -455,6 +642,9 @@
                                             "type": "string"
                                         }
                                     }
+                                },
+                                "upgradeCRDs": {
+                                    "type": "boolean"
                                 }
                             }
                         },

@@ -1,4 +1,6 @@
 - "{{ .dynamo-platform.dynamo-operator.controllerManager.manager.image.registry }}/{{ .dynamo-platform.dynamo-operator.controllerManager.manager.image.repository }}:{{ .dynamo-platform.dynamo-operator.controllerManager.manager.image.tag }}"
+- "{{ .dynamo-platform.dynamo-operator.grovePreflight.image }}"
+- "{{ .dynamo-platform.dynamo-operator.upgradePreflight.job.image }}"
 - "{{ .dynamo-platform.nats.container.image.registry }}/{{ .dynamo-platform.nats.container.image.repository }}:{{ .dynamo-platform.nats.container.image.tag }}"
 - "{{ .dynamo-platform.nats.reloader.image.registry }}/{{ .dynamo-platform.nats.reloader.image.repository }}:{{ .dynamo-platform.nats.reloader.image.tag }}"
 - "{{ .dynamo-platform.nats.promExporter.image.registry }}/{{ .dynamo-platform.nats.promExporter.image.repository }}:{{ .dynamo-platform.nats.promExporter.image.tag }}"
