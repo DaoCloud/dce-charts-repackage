@@ -37,8 +37,6 @@ echo "CHART_VERSION: ${CHART_VERSION}"
 echo "IMAGE_VERSION: ${IMAGE_VERSION}"
 
 yq -i '
-   .metallb.prometheus.rbacProxy.registry="gcr.m.daocloud.io" |
-   .metallb.prometheus.rbacProxy.repository="kubebuilder/kube-rbac-proxy" |
    .metallb.prometheus.rbacPrometheus=false |
    .metallb.prometheus.serviceMonitor.speaker.additionalLabels."operator.insight.io/managed-by"="insight" |
    .metallb.prometheus.serviceMonitor.controller.additionalLabels."operator.insight.io/managed-by"="insight" |
@@ -65,12 +63,10 @@ yq -i '
 # change origin chart template:
 if [ "$(uname)" == "Darwin" ];then
   sed  -i '' 's?{{ .Values.controller.image.repository }}?{{ .Values.controller.image.registry }}/{{ .Values.controller.image.repository }}?'   charts/metallb/templates/controller.yaml
-  sed  -i '' 's?{{ .Values.prometheus.rbacProxy.repository }}?{{ .Values.prometheus.rbacProxy.registry }}/{{ .Values.prometheus.rbacProxy.repository }}?'   charts/metallb/templates/controller.yaml
   sed  -i '' 's?{{ .Values.speaker.image.repository }}?{{ .Values.speaker.image.registry }}/{{ .Values.speaker.image.repository }}?'   charts/metallb/templates/speaker.yaml
   sed  -i '' 's?{{ .Values.speaker.frr.image.repository }}?{{ .Values.speaker.frr.image.registry }}/{{ .Values.speaker.frr.image.repository }}?'   charts/metallb/templates/speaker.yaml
 else
   sed  -i  's?{{ .Values.controller.image.repository }}?{{ .Values.controller.image.registry }}/{{ .Values.controller.image.repository }}?'   charts/metallb/templates/controller.yaml
-  sed  -i  's?{{ .Values.prometheus.rbacProxy.repository }}?{{ .Values.prometheus.rbacProxy.registry }}/{{ .Values.prometheus.rbacProxy.repository }}?'   charts/metallb/templates/controller.yaml
   sed  -i  's?{{ .Values.speaker.image.repository }}?{{ .Values.speaker.image.registry }}/{{ .Values.speaker.image.repository }}?'   charts/metallb/templates/speaker.yaml
   sed  -i  's?{{ .Values.speaker.frr.image.repository }}?{{ .Values.speaker.frr.image.registry }}/{{ .Values.speaker.frr.image.repository }}?'   charts/metallb/templates/speaker.yaml
 fi

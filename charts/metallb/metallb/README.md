@@ -115,8 +115,6 @@ A network load-balancer implementation for Kubernetes using standard routing pro
 | metallb.prometheus.prometheusRule.staleConfig.enabled | bool | `true` |  |
 | metallb.prometheus.prometheusRule.staleConfig.labels.severity | string | `"warning"` |  |
 | metallb.prometheus.rbacPrometheus | bool | `false` |  |
-| metallb.prometheus.rbacProxy.registry | string | `"gcr.m.daocloud.io"` |  |
-| metallb.prometheus.rbacProxy.repository | string | `"kubebuilder/kube-rbac-proxy"` |  |
 | metallb.prometheus.scrapeAnnotations | bool | `false` |  |
 | metallb.prometheus.serviceAccount | string | `""` |  |
 | metallb.prometheus.serviceMonitor.controller.additionalLabels."operator.insight.io/managed-by" | string | `"insight"` |  |
