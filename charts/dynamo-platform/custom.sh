@@ -18,6 +18,7 @@ echo "CHART_DIRECTORY $(ls)"
 DYNAMO_OPERATOR_REGISTRY="nvcr.m.daocloud.io"
 DYNAMO_OPERATOR_REPOSITORY="nvidia/ai-dynamo/kubernetes-operator"
 DOCKER_REGISTRY="docker.m.daocloud.io"
+PREFLIGHT_IMAGE="${DOCKER_REGISTRY}/library/python:3.12-slim"
 GHCR_REGISTRY="ghcr.m.daocloud.io"
 GROVE_OPERATOR_REPOSITORY="ai-dynamo/grove/grove-operator"
 GROVE_CRD_INSTALLER_REPOSITORY="ai-dynamo/grove/grove-install-crds"
@@ -36,6 +37,10 @@ patch_platform_values() {
 
   yq -i "
     ${prefix}.global.nats.install = false |
+    ${prefix}.\"dynamo-operator\".grovePreflight.image = \"${PREFLIGHT_IMAGE}\" |
+    ${prefix}.\"dynamo-operator\".upgradePreflight.job.image = \"${PREFLIGHT_IMAGE}\" |
+    ${prefix}.\"dynamo-operator\".metricsService.labels.\"${INSIGHT_LABEL}\" = \"insight\" |
+    ${prefix}.\"dynamo-operator\".dynamo.metrics.podMonitors.labels.\"${INSIGHT_LABEL}\" = \"insight\" |
     ${prefix}.\"dynamo-operator\".controllerManager.manager.image.registry = \"${DYNAMO_OPERATOR_REGISTRY}\" |
     ${prefix}.\"dynamo-operator\".controllerManager.manager.image.repository = \"${DYNAMO_OPERATOR_REPOSITORY}\" |
     ${prefix}.\"dynamo-operator\".controllerManager.manager.image.tag = \"${DYNAMO_PLATFORM_VERSION}\" |
@@ -71,6 +76,9 @@ patch_platform_values values.yaml '."dynamo-platform"'
 patch_platform_values charts/dynamo-platform/values.yaml ''
 
 yq -i "
+  .upgradePreflight.job.image = \"${PREFLIGHT_IMAGE}\" |
+  .metricsService.labels.\"${INSIGHT_LABEL}\" = \"insight\" |
+  .dynamo.metrics.podMonitors.labels.\"${INSIGHT_LABEL}\" = \"insight\" |
   .controllerManager.manager.image.registry = \"${DYNAMO_OPERATOR_REGISTRY}\" |
   .controllerManager.manager.image.repository = \"${DYNAMO_OPERATOR_REPOSITORY}\" |
   .controllerManager.manager.image.tag = \"${DYNAMO_PLATFORM_VERSION}\"
@@ -147,37 +155,12 @@ if ! grep -q '.Values.initContainer.image.registry' "${GROVE_DEPLOYMENT_TEMPLATE
   mv "${GROVE_DEPLOYMENT_TEMPLATE}.tmp" "${GROVE_DEPLOYMENT_TEMPLATE}"
 fi
 
-# This upstream template does not expose additional ServiceMonitor labels.
-SERVICE_MONITOR_TEMPLATE="charts/dynamo-platform/charts/dynamo-operator/templates/operator-servicemonitor.yaml"
-if ! grep -q "${INSIGHT_LABEL}" "${SERVICE_MONITOR_TEMPLATE}"; then
-  awk -v insight_label="${INSIGHT_LABEL}" '
-    { print }
-    /    release: prometheus/ {
-      print "    " insight_label ": insight"
-    }
-  ' "${SERVICE_MONITOR_TEMPLATE}" > "${SERVICE_MONITOR_TEMPLATE}.tmp"
-  mv "${SERVICE_MONITOR_TEMPLATE}.tmp" "${SERVICE_MONITOR_TEMPLATE}"
-fi
-
-# Label every PodMonitor rendered by the Dynamo operator so Insight manages it.
-PROMETHEUS_TEMPLATE="charts/dynamo-platform/charts/dynamo-operator/templates/prometheus.yaml"
-if ! grep -q "${INSIGHT_LABEL}" "${PROMETHEUS_TEMPLATE}"; then
-  awk -v insight_label="${INSIGHT_LABEL}" '
-    /^metadata:$/ {
-      print
-      print "  labels:"
-      print "    " insight_label ": insight"
-      next
-    }
-    { print }
-  ' "${PROMETHEUS_TEMPLATE}" > "${PROMETHEUS_TEMPLATE}.tmp"
-  mv "${PROMETHEUS_TEMPLATE}.tmp" "${PROMETHEUS_TEMPLATE}"
-fi
-
 export CHART_IMAGES
 CHART_IMAGES=$(cat <<EOF
 - image: ${DYNAMO_OPERATOR_REGISTRY}/${DYNAMO_OPERATOR_REPOSITORY}:${DYNAMO_PLATFORM_VERSION}
   name: dynamo-operator
+- image: ${PREFLIGHT_IMAGE}
+  name: dynamo-preflight
 - image: ${DOCKER_REGISTRY}/library/nats:${NATS_SERVER_TAG}
   name: nats
 - image: ${DOCKER_REGISTRY}/natsio/nats-server-config-reloader:${NATS_RELOADER_TAG}
