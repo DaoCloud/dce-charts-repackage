@@ -1,4 +1,5 @@
-- "{{ .metallb.prometheus.rbacProxy.registry }}/{{ .metallb.prometheus.rbacProxy.repository }}:{{ .metallb.prometheus.rbacProxy.tag }}"
 - "{{ .metallb.controller.image.registry }}/{{ .metallb.controller.image.repository }}:{{ .metallb.controller.image.tag }}"
 - "{{ .metallb.speaker.image.registry }}/{{ .metallb.speaker.image.repository }}:{{ .metallb.speaker.image.tag }}"
 - "{{ .metallb.speaker.frr.image.registry }}/{{ .metallb.speaker.frr.image.repository }}:{{ .metallb.speaker.frr.image.tag }}"
+- "{{ .metallb.frr-k8s.frrk8s.image.registry }}/{{ .metallb.frr-k8s.frrk8s.image.repository }}:{{ .metallb.frr-k8s.frrk8s.image.tag }}"
+- "{{ .metallb.frr-k8s.frrk8s.frr.image.registry }}/{{ .metallb.frr-k8s.frrk8s.frr.image.repository }}:{{ .metallb.frr-k8s.frrk8s.frr.image.tag }}"
