@@ -32,13 +32,13 @@ fi
 
 export CHART_VERSION=$(helm show chart charts/metallb | grep '^version' |grep -E '[0-9].*.[0-9]' | awk -F ':' '{print $2}' | tr -d ' ')
 export IMAGE_VERSION="v${CHART_VERSION}"
+export FRRK8S_IMAGE_VERSION="v$(yq '.appVersion' charts/metallb/charts/frr-k8s/Chart.yaml | sed 's/^v//')"
 
 echo "CHART_VERSION: ${CHART_VERSION}"
 echo "IMAGE_VERSION: ${IMAGE_VERSION}"
+echo "FRRK8S_IMAGE_VERSION: ${FRRK8S_IMAGE_VERSION}"
 
 yq -i '
-   .metallb.prometheus.rbacProxy.registry="gcr.m.daocloud.io" |
-   .metallb.prometheus.rbacProxy.repository="kubebuilder/kube-rbac-proxy" |
    .metallb.prometheus.rbacPrometheus=false |
    .metallb.prometheus.serviceMonitor.speaker.additionalLabels."operator.insight.io/managed-by"="insight" |
    .metallb.prometheus.serviceMonitor.controller.additionalLabels."operator.insight.io/managed-by"="insight" |
@@ -59,20 +59,28 @@ yq -i '
    .metallb.speaker.resources.limits.memory="300Mi" |
    .metallb.speaker.frr.enabled=false |
    .metallb.speaker.frr.image.registry="quay.m.daocloud.io" |
-   .metallb.speaker.frr.image.repository="frrouting/frr"
+   .metallb.speaker.frr.image.repository="frrouting/frr" |
+   .metallb.frrk8s.enabled=false |
+   .metallb."frr-k8s".frrk8s.image.registry="quay.m.daocloud.io" |
+   .metallb."frr-k8s".frrk8s.image.repository="metallb/frr-k8s" |
+   .metallb."frr-k8s".frrk8s.image.tag=strenv(FRRK8S_IMAGE_VERSION) |
+   .metallb."frr-k8s".frrk8s.frr.image.registry="quay.m.daocloud.io" |
+   .metallb."frr-k8s".frrk8s.frr.image.repository="frrouting/frr"
 ' values.yaml
 
 # change origin chart template:
 if [ "$(uname)" == "Darwin" ];then
   sed  -i '' 's?{{ .Values.controller.image.repository }}?{{ .Values.controller.image.registry }}/{{ .Values.controller.image.repository }}?'   charts/metallb/templates/controller.yaml
-  sed  -i '' 's?{{ .Values.prometheus.rbacProxy.repository }}?{{ .Values.prometheus.rbacProxy.registry }}/{{ .Values.prometheus.rbacProxy.repository }}?'   charts/metallb/templates/controller.yaml
   sed  -i '' 's?{{ .Values.speaker.image.repository }}?{{ .Values.speaker.image.registry }}/{{ .Values.speaker.image.repository }}?'   charts/metallb/templates/speaker.yaml
   sed  -i '' 's?{{ .Values.speaker.frr.image.repository }}?{{ .Values.speaker.frr.image.registry }}/{{ .Values.speaker.frr.image.repository }}?'   charts/metallb/templates/speaker.yaml
+  sed  -i '' 's?{{ .Values.frrk8s.image.repository }}?{{ .Values.frrk8s.image.registry }}/{{ .Values.frrk8s.image.repository }}?g'   charts/metallb/charts/frr-k8s/templates/*.yaml
+  sed  -i '' 's?{{ .Values.frrk8s.frr.image.repository }}?{{ .Values.frrk8s.frr.image.registry }}/{{ .Values.frrk8s.frr.image.repository }}?g'   charts/metallb/charts/frr-k8s/templates/*.yaml
 else
   sed  -i  's?{{ .Values.controller.image.repository }}?{{ .Values.controller.image.registry }}/{{ .Values.controller.image.repository }}?'   charts/metallb/templates/controller.yaml
-  sed  -i  's?{{ .Values.prometheus.rbacProxy.repository }}?{{ .Values.prometheus.rbacProxy.registry }}/{{ .Values.prometheus.rbacProxy.repository }}?'   charts/metallb/templates/controller.yaml
   sed  -i  's?{{ .Values.speaker.image.repository }}?{{ .Values.speaker.image.registry }}/{{ .Values.speaker.image.repository }}?'   charts/metallb/templates/speaker.yaml
   sed  -i  's?{{ .Values.speaker.frr.image.repository }}?{{ .Values.speaker.frr.image.registry }}/{{ .Values.speaker.frr.image.repository }}?'   charts/metallb/templates/speaker.yaml
+  sed  -i  's?{{ .Values.frrk8s.image.repository }}?{{ .Values.frrk8s.image.registry }}/{{ .Values.frrk8s.image.repository }}?g'   charts/metallb/charts/frr-k8s/templates/*.yaml
+  sed  -i  's?{{ .Values.frrk8s.frr.image.repository }}?{{ .Values.frrk8s.frr.image.registry }}/{{ .Values.frrk8s.frr.image.repository }}?g'   charts/metallb/charts/frr-k8s/templates/*.yaml
 fi
 
 yq -i '
