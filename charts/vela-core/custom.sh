@@ -16,6 +16,10 @@ set -o pipefail
 set -o nounset
 
 os=$(uname)
+sed_in_place=(-i)
+if [ "$os" = "Darwin" ]; then
+    sed_in_place+=('')
+fi
 
 if ! which yq &>/dev/null ; then
     echo " 'yq' no found"
@@ -57,21 +61,54 @@ echo '
 {{- printf "%s:%s" $repositoryName $tag -}}
 {{- end -}}
 {{- end -}}
+
+{{- define "dce.velaCore.builtinDefinitionsJobImage" -}}
+{{- $job := include "kubevela.builtinDefinitionsJobValues" . | fromYaml -}}
+{{- include "global.images.image" (dict "imageRoot" $job.image) -}}
+{{- end -}}
 '>>charts/vela-core/templates/_helpers.tpl
 
 yq -i '.keywords[0]="oam"' Chart.yaml
 
 yq -i '
   .vela-core.image.registry = "docker.m.daocloud.io" |
-  .vela-core.image.repository = "oamdev/vela-core" |
-  .vela-core.multicluster.clusterGateway.image.registry = "docker.m.daocloud.io" |
-  .vela-core.multicluster.clusterGateway.image.repository = "oamdev/cluster-gateway" |
-  .vela-core.test.app.registry = "docker.m.daocloud.io" |
-  .vela-core.test.app.repository = "oamdev/hello-world" |
-  .vela-core.test.k8s.registry = "docker.m.daocloud.io" |
-  .vela-core.test.k8s.repository = "oamdev/alpine-k8s" |
-  .vela-core.admissionWebhooks.patch.image.registry = "docker.m.daocloud.io" |
-  .vela-core.admissionWebhooks.patch.image.repository = "oamdev/kube-webhook-certgen"
+  .vela-core.image.repository = "oamdev/vela-core"
+' values.yaml
+
+# Offline relocation copies platform manifests, so the upstream index digest
+# is not available in the destination registry. Keep the version tag.
+yq -i '
+  with(.multicluster.clusterGateway.image;
+    .registry = "docker.m.daocloud.io" |
+    .tag |= split("@")[0]
+  ) |
+  with(.builtinDefinitions.job.image;
+    .registry = "docker.m.daocloud.io" |
+    .tag |= split("@")[0]
+  )
+' charts/vela-core/values.yaml
+
+# The definitions are evaluated through tpl, so relok8s can override their images.
+definitions=charts/vela-core/definitions
+kaniko_image=$(sed -n 's/.*kanikoExecutor: \*"\([^"]*\)" | string.*/\1/p' "$definitions/build-push-image.yaml")
+if [ -z "$kaniko_image" ]; then
+    echo "Could not find the upstream Kaniko image in build-push-image" >&2
+    exit 1
+fi
+kaniko_image=${kaniko_image%%@*}
+kaniko_path=${kaniko_image#*/}
+KANIKO_REGISTRY="${kaniko_image%%/*}" KANIKO_REPOSITORY="${kaniko_path%:*}" KANIKO_TAG="${kaniko_path##*:}" yq -i '
+  .definitionImages.kaniko.registry = strenv(KANIKO_REGISTRY) |
+  .definitionImages.kaniko.repository = strenv(KANIKO_REPOSITORY) |
+  .definitionImages.kaniko.tag = strenv(KANIKO_TAG) |
+  .definitionImages.velaCLI.registry = "docker.m.daocloud.io" |
+  .definitionImages.velaCLI.repository = "oamdev/vela-cli" |
+  .definitionImages.velaCLI.tag = .image.tag
+' charts/vela-core/values.yaml
+yq -i '
+  .vela-core.multicluster.clusterGateway.image = load("charts/vela-core/values.yaml").multicluster.clusterGateway.image |
+  .vela-core.builtinDefinitions.job.image = load("charts/vela-core/values.yaml").builtinDefinitions.job.image |
+  .vela-core.definitionImages = load("charts/vela-core/values.yaml").definitionImages
 ' values.yaml
 
 # add global images
@@ -91,18 +128,12 @@ yq -i "
 # remove test
 rm -rf charts/vela-core/templates/test
 
-if [ $os == "Darwin" ];then
-  sed -i "" 's?{{ .Values.imageRegistry }}{{ .Values.image.repository }}:{{ .Values.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.image "global" .Values.global ) }}?g' charts/vela-core/templates/kubevela-controller.yaml
-  sed -i "" 's?{{ .Values.imageRegistry }}{{ .Values.multicluster.clusterGateway.image.repository }}:{{ .Values.multicluster.clusterGateway.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.multicluster.clusterGateway.image "global" .Values.global ) }}?g' charts/vela-core/templates/cluster-gateway/cluster-gateway.yaml
-  sed -i "" 's?{{ .Values.imageRegistry }}{{ .Values.multicluster.clusterGateway.image.repository }}:{{ .Values.multicluster.clusterGateway.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.multicluster.clusterGateway.image "global" .Values.global ) }}?g' charts/vela-core/templates/cluster-gateway/job-patch.yaml
-  sed -i "" 's?{{ .Values.imageRegistry }}{{ .Values.admissionWebhooks.patch.image.repository }}:{{ .Values.admissionWebhooks.patch.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.admissionWebhooks.patch.image "global" .Values.global ) }}?g' charts/vela-core/templates/cluster-gateway/job-patch.yaml
-  sed -i "" 's?{{ .Values.imageRegistry }}{{ .Values.admissionWebhooks.patch.image.repository }}:{{ .Values.admissionWebhooks.patch.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.admissionWebhooks.patch.image "global" .Values.global ) }}?g' charts/vela-core/templates/admission-webhooks/job-patch/job-createSecret.yaml
-  sed -i "" 's?{{ .Values.imageRegistry }}{{ .Values.admissionWebhooks.patch.image.repository }}:{{ .Values.admissionWebhooks.patch.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.admissionWebhooks.patch.image "global" .Values.global ) }}?g' charts/vela-core/templates/admission-webhooks/job-patch/job-patchWebhook.yaml
-elif [ $os == "Linux" ];then
-  sed -i 's?{{ .Values.imageRegistry }}{{ .Values.image.repository }}:{{ .Values.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.image "global" .Values.global ) }}?g' charts/vela-core/templates/kubevela-controller.yaml
-  sed -i 's?{{ .Values.imageRegistry }}{{ .Values.multicluster.clusterGateway.image.repository }}:{{ .Values.multicluster.clusterGateway.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.multicluster.clusterGateway.image "global" .Values.global ) }}?g' charts/vela-core/templates/cluster-gateway/cluster-gateway.yaml
-  sed -i 's?{{ .Values.imageRegistry }}{{ .Values.multicluster.clusterGateway.image.repository }}:{{ .Values.multicluster.clusterGateway.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.multicluster.clusterGateway.image "global" .Values.global ) }}?g' charts/vela-core/templates/cluster-gateway/job-patch.yaml
-  sed -i 's?{{ .Values.imageRegistry }}{{ .Values.admissionWebhooks.patch.image.repository }}:{{ .Values.admissionWebhooks.patch.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.admissionWebhooks.patch.image "global" .Values.global ) }}?g' charts/vela-core/templates/cluster-gateway/job-patch.yaml
-  sed -i 's?{{ .Values.imageRegistry }}{{ .Values.admissionWebhooks.patch.image.repository }}:{{ .Values.admissionWebhooks.patch.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.admissionWebhooks.patch.image "global" .Values.global ) }}?g' charts/vela-core/templates/admission-webhooks/job-patch/job-createSecret.yaml
-  sed -i 's?{{ .Values.imageRegistry }}{{ .Values.admissionWebhooks.patch.image.repository }}:{{ .Values.admissionWebhooks.patch.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.admissionWebhooks.patch.image "global" .Values.global ) }}?g' charts/vela-core/templates/admission-webhooks/job-patch/job-patchWebhook.yaml
-fi
+sed "${sed_in_place[@]}" 's?{{ .Values.imageRegistry }}{{ .Values.image.repository }}:{{ .Values.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.image "global" .Values.global) }}?' charts/vela-core/templates/kubevela-controller.yaml
+sed "${sed_in_place[@]}" 's?{{ .Values.imageRegistry }}{{ .Values.multicluster.clusterGateway.image.repository }}:{{ .Values.multicluster.clusterGateway.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.multicluster.clusterGateway.image "global" .Values.global) }}?' charts/vela-core/templates/cluster-gateway/cluster-gateway.yaml
+sed "${sed_in_place[@]}" 's?{{ $root.Values.imageRegistry }}{{ $job.image.repository }}:{{ $job.image.tag }}?{{ include "dce.velaCore.builtinDefinitionsJobImage" $root }}?' charts/vela-core/templates/builtin-definitions/_job.tpl
+sed "${sed_in_place[@]}" \
+  -e 's?Specify the kaniko executor image, default to .*?Specify the kaniko executor image. The default comes from the chart values.?' \
+  -e 's?kanikoExecutor: \*"[^"]*" | string?kanikoExecutor: *"{{ include "global.images.image" (dict "imageRoot" .Values.definitionImages.kaniko) }}" | string?' \
+  "$definitions/build-push-image.yaml"
+sed "${sed_in_place[@]}" 's?image: \*"oamdev/vela-cli:[^"]*" | string?image: *"{{ include "global.images.image" (dict "imageRoot" .Values.definitionImages.velaCLI) }}" | string?' "$definitions/vela-cli.yaml"
+sed "${sed_in_place[@]}" 's?image: "bitnami/kubectl:latest"?image: "{{ include "dce.velaCore.builtinDefinitionsJobImage" . }}"?' "$definitions/restart-workflow.yaml"
