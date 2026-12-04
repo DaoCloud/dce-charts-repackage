@@ -40,6 +40,19 @@ yq -i "
   .argo-rollouts.global.tag = \"${defaultVersion}\"
 " values.yaml
 
+# Amamba reads ReadyReplicas for addon health. Probe the health endpoint
+# without triggering metrics collection on every readiness check.
+yq -i '
+  .argo-rollouts.controller.readinessProbe = {
+    "httpGet": {"path": "/healthz", "port": "healthz"},
+    "initialDelaySeconds": 15,
+    "periodSeconds": 5,
+    "failureThreshold": 3,
+    "successThreshold": 1,
+    "timeoutSeconds": 4
+  }
+' values.yaml
+
 #==============================
 os=$(uname)
 
