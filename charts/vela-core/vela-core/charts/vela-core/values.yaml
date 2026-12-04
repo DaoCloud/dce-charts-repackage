@@ -6,46 +6,100 @@
 
 ## @param systemDefinitionNamespace System definition namespace, if unspecified, will use built-in variable `.Release.Namespace`.
 systemDefinitionNamespace:
-
 ## @param applicationRevisionLimit Application revision limit
 applicationRevisionLimit: 2
-
 ## @param definitionRevisionLimit Definition revision limit
 definitionRevisionLimit: 2
-
 ## @param concurrentReconciles concurrentReconciles is the concurrent reconcile number of the controller
 concurrentReconciles: 4
-
 ## @param controllerArgs.reSyncPeriod The period for resync the applications
+## @param controllerArgs.defaultAutoRevision Default for autoRevision when neither the auto-revision annotation nor the policy template sets it
+## @param controllerArgs.defaultApplyPolicyUpdates Default for applyPolicyUpdates when neither the apply-policy-updates annotation nor the policy template sets it
+## @param controllerArgs.defaultApplyDataChanges Default for applyDataChanges when neither the apply-data-changes annotation nor the policy template sets it
+## @param controllerArgs.allowNamespaceGlobalPolicies Whether global policies outside vela-system apply to the applications in their namespace
+## @param controllerArgs.allowSkipGlobalPolicies Whether applications may opt out of global policies with the policy.oam.dev/skip-global annotation
 controllerArgs:
   reSyncPeriod: 5m
-
-
+  defaultAutoRevision: false
+  defaultApplyPolicyUpdates: false
+  defaultApplyDataChanges: false
+  allowNamespaceGlobalPolicies: true
+  allowSkipGlobalPolicies: true
 ## @section KubeVela workflow parameters
 
 ## @param workflow.enableSuspendOnFailure Enable suspend on workflow failure
 ## @param workflow.enableExternalPackageForDefaultCompiler Enable external package for default cuex compiler
 ## @param workflow.enableExternalPackageWatchForDefaultCompiler Enable external package watch for default cuex compiler
+## @param workflow.enableCUEVersionCompatibility Automatically rewrite legacy CUE syntax in stored definitions at render time
+## @param workflow.cueCompatibilityCacheSize Maximum number of CUE templates to cache after version compatibility rewriting (0 disables caching)
+## @param workflow.cueUpgradeListConcatEnabled Enable list concat/list arithmetic compatibility rewrite pass
+## @param workflow.cueUpgradeErrorFieldLabelEnabled Enable error field-label compatibility rewrite pass
+## @param workflow.cueUpgradeBoolDefaultGuardEnabled Enable bool default-guard hazard compatibility rewrite pass
+## @param workflow.cueUpgradeGenericDefaultGuardEnabled Enable generic default-guard hazard compatibility rewrite pass
+## @param workflow.cueUpgradeKeepValidatorsSingletonEnabled Enable keepvalidators singleton concretization compatibility pass
+## @param workflow.cueUpgradeEvalv3SelfRefGuardEnabled Enable evalv3 self-reference default-guard compatibility rewrite pass
 ## @param workflow.backoff.maxTime.waitState The max backoff time of workflow in a wait condition
 ## @param workflow.backoff.maxTime.failedState The max backoff time of workflow in a failed condition
 ## @param workflow.step.errorRetryTimes The max retry times of a failed workflow step
+## @param workflow.http.maxTimeout The longest timeout a workflow or definition HTTP request may set, a positive Go duration with a unit (60s, 1m30s)
+## @param workflow.http.maxResponseBytes The largest response body, in bytes, a workflow or definition HTTP request may read, a positive whole number (1048576, not 1Mi)
+## @param workflow.httpDeny.configTemplateName ConfigTemplate name and discovery label value. The chart templates the controller flag, the ConfigTemplate and the CUE labels from this one value. Discovery only reads ConfigMaps in the controller namespace. Must be a string of dot-separated parts made of lowercase letters, digits and -, each starting and ending with a letter or digit, at most 63 characters in total; quote a name that YAML would read as a number, a boolean or null. Empty disables discovery and skips installing the template/default ConfigMap.
+## @param workflow.httpDeny.installConfigTemplate Install the workflow-http-deny ConfigTemplate into the release namespace
+## @param workflow.httpDeny.defaultConfig.enabled Install a labeled default denylist ConfigMap
+## @param workflow.httpDeny.defaultConfig.name Name of the shipped default denylist ConfigMap (unique per chart)
+## @param workflow.httpDeny.defaultConfig.denyHosts Default deny hostnames
+## @param workflow.httpDeny.defaultConfig.denyCIDRs Default deny CIDRs and addresses
 workflow:
   enableSuspendOnFailure: false
   enableExternalPackageForDefaultCompiler: true
   enableExternalPackageWatchForDefaultCompiler: false
+  enableCUEVersionCompatibility: true
+  cueCompatibilityCacheSize: 512
+  cueUpgradeListConcatEnabled: true
+  cueUpgradeErrorFieldLabelEnabled: true
+  cueUpgradeBoolDefaultGuardEnabled: false
+  cueUpgradeGenericDefaultGuardEnabled: false
+  cueUpgradeKeepValidatorsSingletonEnabled: false
+  cueUpgradeEvalv3SelfRefGuardEnabled: false
   backoff:
     maxTime:
       waitState: 60
       failedState: 300
   step:
     errorRetryTimes: 10
+  http:
+    maxTimeout: 60s
+    maxResponseBytes: 1048576
+  httpDeny:
+    # Prefixed per chart so dual-install with vela-workflow owns distinct ConfigTemplates
+    # and default ConfigMaps. The controller flag is templated from this value.
+    configTemplateName: vela-core-http-deny
+    installConfigTemplate: true
+    defaultConfig:
+      enabled: true
+      name: vela-core-http-deny-default
+      denyHosts:
+        - metadata.google.internal
+      denyCIDRs:
+        - 169.254.0.0/16
+        - fe80::/10
+        - fd00:ec2::254
+        - 100.100.100.200
+## @section KubeVela Helm cache parameters
 
-
+## @param helmCache.maxBytes Maximum number of bytes to keep in the Helm chart cache. Tune this down on memory-constrained deployments (the default 256MiB can be a quarter of a 1Gi container). Set to 0 to use the built-in default.
+## @param helmCache.sweepInterval How often the Helm chart cache sweeps expired entries (e.g. "60s"). The sweep shares the lock with Get and Put, so a very small interval raises lock contention. Set to 0 to use the built-in default.
+## @param helmCache.immutableTTL Cluster-wide default cache TTL for immutable (semver) chart versions. Used only when a component does not set options.cache.immutableTTL. Set to 0 to use the built-in default (24h).
+## @param helmCache.mutableTTL Cluster-wide default cache TTL for mutable chart tags. Used only when a component does not set options.cache.mutableTTL. Set to 0 to use the built-in default (5m).
+helmCache:
+  maxBytes: 268435456
+  sweepInterval: "60s"
+  immutableTTL: "24h"
+  mutableTTL: "5m"
 ## @section KubeVela controller parameters
 
 ## @param replicaCount KubeVela controller replica count
 replicaCount: 1
-
 ## @param imageRegistry Image registry
 imageRegistry: ""
 ## @param image.repository Image repository
@@ -53,9 +107,8 @@ imageRegistry: ""
 ## @param image.pullPolicy Image pull policy
 image:
   repository: oamdev/vela-core
-  tag: v1.10.8
+  tag: v1.11.2
   pullPolicy: Always
-
 ## @param resources.limits.cpu KubeVela controller's cpu limit
 ## @param resources.limits.memory KubeVela controller's memory limit
 ## @param resources.requests.cpu KubeVela controller's cpu request
@@ -67,17 +120,16 @@ resources:
   requests:
     cpu: 50m
     memory: 20Mi
-
+## @param extraEnvs Extra environment variables to inject into the KubeVela controller container
+extraEnvs: []
 ## @param webhookService.type KubeVela webhook service type
 ## @param webhookService.port KubeVela webhook service port
 webhookService:
   type: ClusterIP
   port: 9443
-
 ## @param healthCheck.port KubeVela health check port
 healthCheck:
   port: 9440
-
 ## @skip readinessProbe
 readinessProbe:
   failureThreshold: 3
@@ -92,7 +144,6 @@ livenessProbe:
   periodSeconds: 5
   successThreshold: 1
   timeoutSeconds: 1
-
 ## @section KubeVela controller optimization parameters
 ##@param optimize.cachedGvks Optimize types of resources to be cached.
 ##@param optimize.markWithProb Optimize ResourceTracker GC by only run mark with probability. Side effect: outdated ResourceTracker might not be able to be removed immediately.
@@ -109,7 +160,6 @@ optimize:
   enableInMemoryWorkflowContext: false
   disableResourceApplyDoubleCheck: false
   enableResourceTrackerDeleteOnlyTrigger: true
-
 ##@param featureGates.gzipResourceTracker compress ResourceTracker using gzip (good) before being stored. This is reduces network throughput when dealing with huge ResourceTrackers.
 ##@param featureGates.zstdResourceTracker compress ResourceTracker using zstd (fast and good) before being stored. This is reduces network throughput when dealing with huge ResourceTrackers. Note that zstd will be prioritized if you enable other compression options.
 ##@param featureGates.applyOnce if enabled, the apply-once feature will be applied to all applications, no state-keep and no resource data storage in ResourceTracker
@@ -126,6 +176,11 @@ optimize:
 ##@param featureGates.enableCueValidation enable the strict cue validation for cue required parameter fields
 ##@param featureGates.enableApplicationStatusMetrics enable application status metrics and structured logging
 ##@param featureGates.validateResourcesExist enable webhook validation to check if resource types referenced in definition templates exist in the cluster
+##@param featureGates.enableApplicationScopedPolicies enable Application-scoped PolicyDefinitions that transform Application CR before rendering (Alpha)
+##@param featureGates.enableGlobalPolicies enable automatic discovery and application of global PolicyDefinitions to all Applications (Alpha)
+##@param featureGates.enableCueExpVariable inject the CUE_EXPERIMENT env var (evalv3=0,keepvalidators=0) into the controller to disable experimental CUE features during the v0.14.x migration window
+##@param featureGates.disableWorkflowHTTP disable outbound HTTP from workflow request/webhook steps
+##@param featureGates.blockPrivateHTTPAddresses block workflow outbound HTTP to RFC-1918 and ULA destinations
 ##@param
 featureGates:
   gzipResourceTracker: false
@@ -144,7 +199,31 @@ featureGates:
   enableCueValidation: false
   enableApplicationStatusMetrics: false
   validateResourcesExist: false
+  enableApplicationScopedPolicies: false
+  enableGlobalPolicies: false
+  enableCueExpVariable: true
+  disableWorkflowHTTP: false
+  blockPrivateHTTPAddresses: false
+## @section Builtin definitions parameters
 
+## The builtin definitions are applied by a hook Job once the controller has
+## rolled out, so they are validated by this release's webhook rather than by
+## the pod being replaced. The image only needs a shell and kubectl.
+##
+## @param builtinDefinitions.job.image.repository Image the builtin definitions Job runs kubectl from
+## @param builtinDefinitions.job.image.tag Image tag of the builtin definitions Job
+## @param builtinDefinitions.job.image.pullPolicy Image pull policy of the builtin definitions Job
+## @param builtinDefinitions.job.rolloutTimeoutSeconds How long the Job waits for the controller to roll out before applying
+## @param builtinDefinitions.job.applyRetries How many times the Job applies the definitions before failing
+builtinDefinitions:
+  job:
+    image:
+      repository: alpine/k8s
+      tag: 1.34.13
+      pullPolicy: IfNotPresent
+      registry: docker.m.daocloud.io
+    rolloutTimeoutSeconds: 300
+    applyRetries: 6
 ## @section MultiCluster parameters
 
 ## @param multicluster.enabled Whether to enable multi-cluster
@@ -153,13 +232,13 @@ featureGates:
 ## @param multicluster.clusterGateway.replicaCount ClusterGateway replica count
 ## @param multicluster.clusterGateway.port ClusterGateway port
 ## @param multicluster.clusterGateway.image.repository ClusterGateway image repository
-## @param multicluster.clusterGateway.image.tag ClusterGateway image tag
+## @param multicluster.clusterGateway.image.tag ClusterGateway image tag, optionally with an @sha256 digest to pin the image
 ## @param multicluster.clusterGateway.image.pullPolicy ClusterGateway image pull policy
 ## @param multicluster.clusterGateway.resources.requests.cpu ClusterGateway cpu request
 ## @param multicluster.clusterGateway.resources.requests.memory ClusterGateway memory request
 ## @param multicluster.clusterGateway.resources.limits.cpu ClusterGateway cpu limit
 ## @param multicluster.clusterGateway.resources.limits.memory ClusterGateway memory limit
-## @param multicluster.clusterGateway.secureTLS.enabled Whether to enable secure TLS
+## @param multicluster.clusterGateway.secureTLS.enabled Whether to enable secure TLS. When secure TLS and multicluster.enabled are on and cert-manager is off, the chart starts vela-core with --cluster-gateway-tls-secret, so vela-core generates the cluster-gateway serving cert at startup and sets the APIService caBundle when the APIService points at the chart's cluster-gateway Service
 ## @param multicluster.clusterGateway.secureTLS.certPath Path to the certificate file
 ## @param multicluster.clusterGateway.secureTLS.certManager.enabled Whether to enable cert-manager
 ## @param multicluster.clusterGateway.serviceMonitor.enabled Whether to enable service monitor
@@ -172,13 +251,14 @@ multicluster:
     direct: true
     serviceMonitor:
       enabled: false
-      additionalLabels: { }
+      additionalLabels: {}
     replicaCount: 1
     port: 9443
     image:
       repository: oamdev/cluster-gateway
-      tag: v1.9.0-alpha.2
+      tag: v1.9.2
       pullPolicy: IfNotPresent
+      registry: docker.m.daocloud.io
     resources:
       requests:
         cpu: 50m
@@ -191,8 +271,6 @@ multicluster:
       certManager:
         enabled: false
       certPath: /etc/k8s-cluster-gateway-certs
-
-
 ## @section Test parameters
 
 ## @param test.app.repository Test app repository
@@ -206,8 +284,6 @@ test:
   k8s:
     repository: oamdev/alpine-k8s
     tag: 1.18.2
-
-
 ## @section Common parameters
 
 ## @param imagePullSecrets Image pull secrets
@@ -216,7 +292,6 @@ imagePullSecrets: []
 nameOverride: ""
 ## @param fullnameOverride Fullname override
 fullnameOverride: ""
-
 ## @param serviceAccount.create Specifies whether a service account should be created
 ## @param serviceAccount.annotations Annotations to add to the service account
 ## @param serviceAccount.name The name of the service account to use. If not set and create is true, a name is generated using the fullname template
@@ -228,51 +303,59 @@ serviceAccount:
   # The name of the service account to use.
   # If not set and create is true, a name is generated using the fullname template
   name:
-
 ## @skip podSecurityContext
 podSecurityContext: {}
-  # fsGroup: 2000
+# fsGroup: 2000
 
 ## @skip securityContext
 securityContext: {}
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
+# capabilities:
+#   drop:
+#   - ALL
+# readOnlyRootFilesystem: true
+# runAsNonRoot: true
+# runAsUser: 1000
 
 ## @param nodeSelector Node selector
 nodeSelector: {}
-
 ## @param tolerations Tolerations
 tolerations: []
-
 ## @param affinity Affinity
 affinity: {}
-
 ## @param rbac.create Specifies whether a RBAC role should be created
 rbac:
   create: true
-
 ## @param logDebug Enable debug logs for development purpose
 logDebug: false
-
 ## @param devLogs Enable formatted logging support for development purpose
 devLogs: false
-
 ## @param logFilePath If non-empty, write log files in this path
 logFilePath: ""
-
 ## @param logFileMaxSize Defines the maximum size a log file can grow to. Unit is megabytes. If the value is 0, the maximum file size is unlimited.
 logFileMaxSize: 1024
-
+## @param admissionWebhookTimeout Timeout seconds for admission webhooks
+admissionWebhookTimeout: 10
 ## @skip admissionWebhooks
 admissionWebhooks:
   enabled: true
   failurePolicy: Fail
   certificate:
     mountPath: /etc/k8s-webhook-certs
+  # With admissionWebhooks.enabled and patch.enabled on and cert-manager off,
+  # the chart starts vela-core with
+  # --webhook-tls-secret, so vela-core generates the webhook serving cert at
+  # startup, in the Secret <fullname>-admission. It sets the
+  # caBundle of its webhooks. When its webhook server serves requests, it also
+  # sets failurePolicy. It checks the cert and the webhooks every minute.
+  # Tools that render without cluster access (Argo CD, helm template) render
+  # failurePolicy: Ignore. For Argo CD, add an ignoreDifferences entry with
+  # jqPathExpressions: [".webhooks[].failurePolicy"]. When patch.enabled=false
+  # and cert-manager is off, supply the Secret and the caBundle yourself. With
+  # cert-manager or a supplied Secret, the chart renders failurePolicy as set
+  # here from the start, so with Fail writes are refused until the caBundle is in place.
+  # Only patch.enabled is still read. image, nodeSelector, affinity and
+  # tolerations configured the removed cert Jobs and are kept so existing values
+  # files still apply.
   patch:
     enabled: true
     image:
@@ -287,13 +370,11 @@ admissionWebhooks:
   certManager:
     enabled: false
     revisionHistoryLimit: 3
-
 ## @param kubeClient.qps The qps for reconcile clients
 ## @param kubeClient.burst The burst for reconcile clients
 kubeClient:
   qps: 400
   burst: 600
-
 ## @param authentication.enabled Enable authentication framework for applications
 ## SECURITY NOTE: When enabled WITH authentication.withUser=true, KubeVela impersonates the requesting user
 ## when deploying resources, ensuring that users cannot deploy resources beyond their RBAC permissions.
@@ -306,7 +387,6 @@ authentication:
   withUser: true
   defaultUser: kubevela:vela-core
   groupPattern: kubevela:*
-
 ## @param authorization.definitionValidationEnabled Enable definition permission validation for RBAC checks on definitions
 ## SECURITY NOTE: If KubeVela is running with cluster-admin or high-level permissions,
 ## consider enabling this feature and/or authentication.enabled for security:
@@ -315,13 +395,11 @@ authentication:
 ## Both features can be used together for defense in depth.
 authorization:
   definitionValidationEnabled: false
-
 ## @param sharding.enabled When sharding enabled, the controller will run as master mode. Refer to https://github.com/kubevela/kubevela/blob/master/design/vela-core/sharding.md for details.
 ## @param sharding.schedulableShards The shards available for scheduling. If empty, dynamic discovery will be used.
 sharding:
   enabled: false
   schedulableShards: ""
-
 ## @param core.metrics.enabled Enable metrics for vela-core
 ## @param core.metrics.serviceMonitor.enabled Enable service monitor for metrics
 ## @param core.metrics.serviceMonitor.additionalLabels Additional labels for service monitor
@@ -331,3 +409,12 @@ core:
     serviceMonitor:
       enabled: false
       additionalLabels: {}
+definitionImages:
+  kaniko:
+    registry: ghcr.io
+    repository: osscontainertools/kaniko
+    tag: v1.29.1
+  velaCLI:
+    registry: docker.m.daocloud.io
+    repository: oamdev/vela-cli
+    tag: v1.11.2
