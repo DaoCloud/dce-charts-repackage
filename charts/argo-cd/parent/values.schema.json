@@ -1129,9 +1129,6 @@
                                         }
                                     }
                                 },
-                                "scrapeTimeout": {
-                                    "type": "string"
-                                },
                                 "service": {
                                     "type": "object",
                                     "properties": {
@@ -1183,6 +1180,9 @@
                                             "type": "array"
                                         },
                                         "scheme": {
+                                            "type": "string"
+                                        },
+                                        "scrapeTimeout": {
                                             "type": "string"
                                         },
                                         "selector": {
@@ -1765,7 +1765,7 @@
                     }
                 },
                 "extraObjects": {
-                    "type": "array"
+                    "type": ["array", "object", "null"]
                 },
                 "fullnameOverride": {
                     "type": "string"
@@ -3782,6 +3782,9 @@
                                     "type": "object",
                                     "properties": {
                                         "imagePullPolicy": {
+                                            "type": "string"
+                                        },
+                                        "registry": {
                                             "type": "string"
                                         },
                                         "repository": {
