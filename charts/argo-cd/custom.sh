@@ -10,9 +10,6 @@ echo "CHART_DIRECTORY $(ls)"
 
 #========================= add your customize bellow ====================
 #===============================
-os=$(uname)
-
-os=$(uname)
 
 set -o errexit
 set -o pipefail
@@ -39,17 +36,11 @@ configmapImageTag=$(yq .configmapTest.image.tag charts/argo-cd/charts/redis-ha/v
 haproxyImageTag=$(yq .haproxy.image.tag charts/argo-cd/charts/redis-ha/values.yaml)
 exporterImageTag=$(yq .exporter.tag charts/argo-cd/charts/redis-ha/values.yaml)
 globalImageTag=$(yq .appVersion Chart.yaml)
-redisTag=$(yq .redis.image.tag charts/argo-cd/values.yaml)
 
 
 if [[ ${exporterImageTag:0:1} != "v" ]]; then
     exporterImageTag="v$exporterImageTag"
 fi
-
-redisTag=$(yq .redis.image.tag charts/argo-cd/values.yaml)
-redisNewTag=${redisTag//-alpine/}
-
-redisHaProxyTag=${haproxyImageTag//-alpine/}
 
 yq -i '.kubeVersion=">=1.23.0-0"' Chart.yaml
 
@@ -57,19 +48,18 @@ yq -i '
   .argo-cd.global.image.registry = "quay.m.daocloud.io" |
   .argo-cd.global.image.repository = "argoproj/argocd" |
   .argo-cd.global.nodeSelector = {} |
+  .argo-cd.server.extensions.image.registry = "quay.m.daocloud.io" |
+  .argo-cd.server.extensions.image.repository = "argoprojlabs/argocd-extension-installer" |
   .argo-cd.dex.image.registry = "ghcr.m.daocloud.io" |
   .argo-cd.dex.image.repository = "dexidp/dex" |
   .argo-cd.redis.image.registry = "docker.m.daocloud.io" |
   .argo-cd.redis.image.repository = "library/redis" |
-  .argo-cd.redis.image.tag = "'${redisTag}'" |
   .argo-cd.redis.metrics.image.registry = "docker.m.daocloud.io" |
   .argo-cd.redis.metrics.image.repository = "oliver006/redis_exporter" |
   .argo-cd.redis.exporter.image.registry = "docker.m.daocloud.io" |
   .argo-cd.redis.exporter.image.repository = "oliver006/redis_exporter" |
-  .argo-cd.redis.exporter.image.tag =  "'${exporterImageTag}'" |
   .argo-cd.redis-ha.image.registry = "docker.m.daocloud.io" |
   .argo-cd.redis-ha.image.repository = "library/redis" |
-  .argo-cd.redis-ha.image.tag = "'${redisTag}'" |
   .argo-cd.redis-ha.configmapTest.image.registry = "docker.m.daocloud.io" |
   .argo-cd.redis-ha.configmapTest.image.repository = "koalaman/shellcheck" |
   .argo-cd.redis-ha.haproxy.image.registry = "docker.m.daocloud.io" |
@@ -81,6 +71,10 @@ yq -i '
   .argo-cd.redis-ha.exporter.image.repository = "oliver006/redis_exporter"
 ' values.yaml
 
+yq -i '
+  .server.extensions.image.registry = "quay.m.daocloud.io" |
+  .server.extensions.image.repository = "argoprojlabs/argocd-extension-installer"
+' charts/argo-cd/values.yaml
 
 # reset image to strut
 yq -i 'del(.exporter.image)' charts/argo-cd/charts/redis-ha/values.yaml
@@ -235,42 +229,29 @@ echo '
 {{- end -}}
 '>>charts/argo-cd/templates/_helpers.tpl
 
-if [ $os == "Darwin" ];then
-  sed -i "" 's?{{ default .Values.global.image.repository .Values.controller.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.controller.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.controller.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-application-controller/statefulset.yaml
-  sed -i "" 's?{{ default .Values.global.image.repository .Values.applicationSet.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.applicationSet.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.applicationSet.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-applicationset/deployment.yaml
-  sed -i "" 's?{{ default .Values.global.image.repository .Values.notifications.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.notifications.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.notifications.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-notifications/deployment.yaml
-  sed -i "" 's?{{ default .Values.global.image.repository .Values.repoServer.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.repoServer.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.repoServer.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-repo-server/deployment.yaml
-  sed -i "" 's?{{ default .Values.global.image.repository .Values.server.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.server.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.server.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-server/deployment.yaml
-  sed -i "" 's?{{ default .Values.global.image.repository .Values.dex.initImage.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.dex.initImage.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.dex.initImage "global" .Values.global ) }}?g' charts/argo-cd/templates/dex/deployment.yaml
-  sed -i "" 's?{{ .Values.dex.image.repository }}:{{ .Values.dex.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.dex.image "global" .Values.global ) }}?g' charts/argo-cd/templates/dex/deployment.yaml
-  sed -i "" 's?{{ .Values.redis.image.repository }}:{{ .Values.redis.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redis.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis/deployment.yaml
-  sed -i "" 's?{{ .Values.redis.exporter.image.repository }}:{{ .Values.redis.exporter.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redis.exporter.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis/deployment.yaml
-  sed -i "" 's?{{ .Values.redis.metrics.image.repository }}:{{ .Values.redis.metrics.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redis.metrics.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis/deployment.yaml
-  sed -i "" 's?{{ .Values.image.repository }}:{{ .Values.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/redis-ha-statefulset.yaml
-  sed -i "" 's?"{{ .Values.exporter.image }}:{{ .Values.exporter.tag }}"?{{ include "global.images.image" (dict "imageRoot" .Values.exporter.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/redis-ha-statefulset.yaml
-  sed -i "" 's?{{ .Values.image.repository }}:{{ .Values.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/tests/test-redis-ha-pod.yaml
-  sed -i "" 's?{{ .Values.haproxy.image.repository }}:{{ .Values.haproxy.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.haproxy.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/redis-haproxy-deployment.yaml
-  sed -i "" 's?{{ .Values.configmapTest.image.repository }}:{{ .Values.configmapTest.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.configmapTest.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/tests/test-redis-ha-configmap.yaml
-  sed -i "" 's?.Values.sysctlImage.registry?.Values.sysctlImage.image.registry?g' charts/argo-cd/charts/redis-ha/templates/_helpers.tpl
-  sed -i "" 's?.Values.sysctlImage.repository?.Values.sysctlImage.image.repository?g' charts/argo-cd/charts/redis-ha/templates/_helpers.tpl
-  sed -i "" 's?{{ default .Values.global.image.repository .Values.redisSecretInit.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.redisSecretInit.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redisSecretInit.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis-secret-init/job.yaml
-elif [ $os == "Linux" ];then
-  sed -i 's?{{ default .Values.global.image.repository .Values.controller.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.controller.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.controller.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-application-controller/statefulset.yaml
-  sed -i 's?{{ default .Values.global.image.repository .Values.applicationSet.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.applicationSet.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.applicationSet.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-applicationset/deployment.yaml
-  sed -i 's?{{ default .Values.global.image.repository .Values.notifications.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.notifications.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.notifications.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-notifications/deployment.yaml
-  sed -i 's?{{ default .Values.global.image.repository .Values.repoServer.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.repoServer.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.repoServer.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-repo-server/deployment.yaml
-  sed -i 's?{{ default .Values.global.image.repository .Values.server.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.server.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.server.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-server/deployment.yaml
-  sed -i 's?{{ default .Values.global.image.repository .Values.dex.initImage.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.dex.initImage.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.dex.initImage "global" .Values.global ) }}?g' charts/argo-cd/templates/dex/deployment.yaml
-  sed -i 's?{{ .Values.dex.image.repository }}:{{ .Values.dex.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.dex.image "global" .Values.global ) }}?g' charts/argo-cd/templates/dex/deployment.yaml
-  sed -i 's?{{ .Values.redis.image.repository }}:{{ .Values.redis.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redis.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis/deployment.yaml
-  sed -i 's?{{ .Values.redis.exporter.image.repository }}:{{ .Values.redis.exporter.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redis.exporter.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis/deployment.yaml
-  sed -i 's?{{ .Values.redis.metrics.image.repository }}:{{ .Values.redis.metrics.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redis.metrics.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis/deployment.yaml
-  sed -i 's?{{ .Values.image.repository }}:{{ .Values.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/redis-ha-statefulset.yaml
-  sed -i 's?"{{ .Values.exporter.image }}:{{ .Values.exporter.tag }}"?{{ include "global.images.image" (dict "imageRoot" .Values.exporter.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/redis-ha-statefulset.yaml
-  sed -i 's?{{ .Values.image.repository }}:{{ .Values.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/tests/test-redis-ha-pod.yaml
-  sed -i 's?{{ .Values.haproxy.image.repository }}:{{ .Values.haproxy.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.haproxy.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/redis-haproxy-deployment.yaml
-  sed -i 's?{{ .Values.configmapTest.image.repository }}:{{ .Values.configmapTest.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.configmapTest.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/tests/test-redis-ha-configmap.yaml
-  sed -i 's?.Values.sysctlImage.registry?.Values.sysctlImage.image.registry?g' charts/argo-cd/charts/redis-ha/templates/_helpers.tpl
-  sed -i 's?.Values.sysctlImage.repository?.Values.sysctlImage.image.repository?g' charts/argo-cd/charts/redis-ha/templates/_helpers.tpl
-  sed -i 's?{{ default .Values.global.image.repository .Values.redisSecretInit.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.redisSecretInit.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redisSecretInit.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis-secret-init/job.yaml
+sed_in_place=(-i)
+if [[ $(uname -s) == Darwin ]]; then
+    sed_in_place+=("")
 fi
+
+sed "${sed_in_place[@]}" 's?{{ default .Values.global.image.repository .Values.controller.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.controller.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.controller.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-application-controller/statefulset.yaml
+sed "${sed_in_place[@]}" 's?{{ default .Values.global.image.repository .Values.controller.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.controller.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.controller.image "global" .Values.global) }}?' charts/argo-cd/templates/argocd-application-controller/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ default .Values.global.image.repository .Values.commitServer.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.commitServer.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.commitServer.image "global" .Values.global) }}?' charts/argo-cd/templates/argocd-commit-server/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ default .Values.global.image.repository .Values.applicationSet.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.applicationSet.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.applicationSet.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-applicationset/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ default .Values.global.image.repository .Values.notifications.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.notifications.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.notifications.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-notifications/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ default .Values.global.image.repository .Values.repoServer.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.repoServer.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.repoServer.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-repo-server/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ default .Values.global.image.repository .Values.server.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.server.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.server.image "global" .Values.global ) }}?g' charts/argo-cd/templates/argocd-server/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ \$.Values.server.extensions.image.repository }}:{{ \$.Values.server.extensions.image.tag }}?{{ include "global.images.image" (dict "imageRoot" $.Values.server.extensions.image) }}?' charts/argo-cd/templates/argocd-server/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ default .Values.global.image.repository .Values.dex.initImage.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.dex.initImage.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.dex.initImage "global" .Values.global ) }}?g' charts/argo-cd/templates/dex/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ .Values.dex.image.repository }}:{{ .Values.dex.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.dex.image "global" .Values.global ) }}?g' charts/argo-cd/templates/dex/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ .Values.redis.image.repository }}:{{ .Values.redis.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redis.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ .Values.redis.exporter.image.repository }}:{{ .Values.redis.exporter.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redis.exporter.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ .Values.redis.metrics.image.repository }}:{{ .Values.redis.metrics.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redis.metrics.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis/deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ .Values.image.repository }}:{{ .Values.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/redis-ha-statefulset.yaml
+sed "${sed_in_place[@]}" 's?"{{ .Values.exporter.image }}:{{ .Values.exporter.tag }}"?{{ include "global.images.image" (dict "imageRoot" .Values.exporter.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/redis-ha-statefulset.yaml
+sed "${sed_in_place[@]}" 's?{{ .Values.image.repository }}:{{ .Values.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/tests/test-redis-ha-pod.yaml
+sed "${sed_in_place[@]}" 's?{{ .Values.haproxy.image.repository }}:{{ .Values.haproxy.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.haproxy.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/redis-haproxy-deployment.yaml
+sed "${sed_in_place[@]}" 's?{{ .Values.configmapTest.image.repository }}:{{ .Values.configmapTest.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.configmapTest.image "global" .Values.global ) }}?g' charts/argo-cd/charts/redis-ha/templates/tests/test-redis-ha-configmap.yaml
+sed "${sed_in_place[@]}" 's?.Values.sysctlImage.registry?.Values.sysctlImage.image.registry?g' charts/argo-cd/charts/redis-ha/templates/_helpers.tpl
+sed "${sed_in_place[@]}" 's?.Values.sysctlImage.repository?.Values.sysctlImage.image.repository?g' charts/argo-cd/charts/redis-ha/templates/_helpers.tpl
+sed "${sed_in_place[@]}" 's?{{ default .Values.global.image.repository .Values.redisSecretInit.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.redisSecretInit.image.tag }}?{{ include "global.images.image" (dict "imageRoot" .Values.redisSecretInit.image "global" .Values.global ) }}?g' charts/argo-cd/templates/redis-secret-init/job.yaml
