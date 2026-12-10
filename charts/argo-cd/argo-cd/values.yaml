@@ -857,6 +857,8 @@ argo-cd:
     #    emptyDir: {}
 
     ## Application controller emptyDir volumes
+    # -- Volume sources for `home`, `tmp`. Unset entries use the component emptyDir settings.
+    existingVolumes: {}
     emptyDir:
       # -- EmptyDir size limit for application controller
       # @default -- `""` (defaults not set if not specified i.e. no size limit)
@@ -1269,6 +1271,8 @@ argo-cd:
     # -- Additional volumes to the dex pod
     volumes: []
     ## Dex server emptyDir volumes
+    # -- Volume sources for `staticFiles`, `dexConfig`. Unset entries use the component emptyDir settings.
+    existingVolumes: {}
     emptyDir:
       # -- EmptyDir size limit for Dex server
       # @default -- `""` (defaults not set if not specified i.e. no size limit)
@@ -2276,6 +2280,8 @@ argo-cd:
     #    emptyDir: {}
 
     ## Argo CD server emptyDir volumes
+    # -- Volume sources for `pluginsHome`, `tmp`, `extensions`. Unset entries use the component emptyDir settings.
+    existingVolumes: {}
     emptyDir:
       # -- EmptyDir size limit for the Argo CD server
       # @default -- `""` (defaults not set if not specified i.e. no size limit)
@@ -3479,6 +3485,8 @@ argo-cd:
     # -- List of extra volumes to add
     extraVolumes: []
     ## ApplicationSet controller emptyDir volumes
+    # -- Volume sources for `gpgKeyring`, `tmp`. Unset entries use the component emptyDir settings.
+    existingVolumes: {}
     emptyDir:
       # -- EmptyDir size limit for applicationSet controller
       # @default -- `""` (defaults not set if not specified i.e. no size limit)
