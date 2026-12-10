@@ -5,6 +5,9 @@
         "vela-core": {
             "type": "object",
             "properties": {
+                "admissionWebhookTimeout": {
+                    "type": "integer"
+                },
                 "admissionWebhooks": {
                     "type": "object",
                     "properties": {
@@ -100,12 +103,68 @@
                         }
                     }
                 },
+                "authorization": {
+                    "type": "object",
+                    "properties": {
+                        "definitionValidationEnabled": {
+                            "type": "boolean"
+                        }
+                    }
+                },
+                "builtinDefinitions": {
+                    "type": "object",
+                    "properties": {
+                        "job": {
+                            "type": "object",
+                            "properties": {
+                                "applyRetries": {
+                                    "type": "integer"
+                                },
+                                "image": {
+                                    "type": "object",
+                                    "properties": {
+                                        "pullPolicy": {
+                                            "type": "string"
+                                        },
+                                        "registry": {
+                                            "type": "string"
+                                        },
+                                        "repository": {
+                                            "type": "string"
+                                        },
+                                        "tag": {
+                                            "type": "string"
+                                        }
+                                    }
+                                },
+                                "rolloutTimeoutSeconds": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    }
+                },
                 "concurrentReconciles": {
                     "type": "integer"
                 },
                 "controllerArgs": {
                     "type": "object",
                     "properties": {
+                        "allowNamespaceGlobalPolicies": {
+                            "type": "boolean"
+                        },
+                        "allowSkipGlobalPolicies": {
+                            "type": "boolean"
+                        },
+                        "defaultApplyDataChanges": {
+                            "type": "boolean"
+                        },
+                        "defaultApplyPolicyUpdates": {
+                            "type": "boolean"
+                        },
+                        "defaultAutoRevision": {
+                            "type": "boolean"
+                        },
                         "reSyncPeriod": {
                             "type": "string"
                         }
@@ -135,13 +194,55 @@
                         }
                     }
                 },
+                "definitionImages": {
+                    "type": "object",
+                    "properties": {
+                        "kaniko": {
+                            "type": "object",
+                            "properties": {
+                                "registry": {
+                                    "type": "string"
+                                },
+                                "repository": {
+                                    "type": "string"
+                                },
+                                "tag": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "velaCLI": {
+                            "type": "object",
+                            "properties": {
+                                "registry": {
+                                    "type": "string"
+                                },
+                                "repository": {
+                                    "type": "string"
+                                },
+                                "tag": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
                 "definitionRevisionLimit": {
                     "type": "integer"
+                },
+                "devLogs": {
+                    "type": "boolean"
+                },
+                "extraEnvs": {
+                    "type": "array"
                 },
                 "featureGates": {
                     "type": "object",
                     "properties": {
                         "applyOnce": {
+                            "type": "boolean"
+                        },
+                        "blockPrivateHTTPAddresses": {
                             "type": "boolean"
                         },
                         "disableBootstrapClusterInfo": {
@@ -153,7 +254,22 @@
                         "disableWorkflowContextConfigMapCache": {
                             "type": "boolean"
                         },
+                        "disableWorkflowHTTP": {
+                            "type": "boolean"
+                        },
+                        "enableApplicationScopedPolicies": {
+                            "type": "boolean"
+                        },
+                        "enableApplicationStatusMetrics": {
+                            "type": "boolean"
+                        },
+                        "enableCueExpVariable": {
+                            "type": "boolean"
+                        },
                         "enableCueValidation": {
+                            "type": "boolean"
+                        },
+                        "enableGlobalPolicies": {
                             "type": "boolean"
                         },
                         "gzipApplicationRevision": {
@@ -175,6 +291,9 @@
                             "type": "boolean"
                         },
                         "validateComponentWhenSharding": {
+                            "type": "boolean"
+                        },
+                        "validateResourcesExist": {
                             "type": "boolean"
                         },
                         "zstdApplicationRevision": {
@@ -207,6 +326,23 @@
                     "properties": {
                         "port": {
                             "type": "integer"
+                        }
+                    }
+                },
+                "helmCache": {
+                    "type": "object",
+                    "properties": {
+                        "immutableTTL": {
+                            "type": "string"
+                        },
+                        "maxBytes": {
+                            "type": "integer"
+                        },
+                        "mutableTTL": {
+                            "type": "string"
+                        },
+                        "sweepInterval": {
+                            "type": "string"
                         }
                     }
                 },
@@ -567,6 +703,30 @@
                                 }
                             }
                         },
+                        "cueCompatibilityCacheSize": {
+                            "type": "integer"
+                        },
+                        "cueUpgradeBoolDefaultGuardEnabled": {
+                            "type": "boolean"
+                        },
+                        "cueUpgradeErrorFieldLabelEnabled": {
+                            "type": "boolean"
+                        },
+                        "cueUpgradeEvalv3SelfRefGuardEnabled": {
+                            "type": "boolean"
+                        },
+                        "cueUpgradeGenericDefaultGuardEnabled": {
+                            "type": "boolean"
+                        },
+                        "cueUpgradeKeepValidatorsSingletonEnabled": {
+                            "type": "boolean"
+                        },
+                        "cueUpgradeListConcatEnabled": {
+                            "type": "boolean"
+                        },
+                        "enableCUEVersionCompatibility": {
+                            "type": "boolean"
+                        },
                         "enableExternalPackageForDefaultCompiler": {
                             "type": "boolean"
                         },
@@ -575,6 +735,51 @@
                         },
                         "enableSuspendOnFailure": {
                             "type": "boolean"
+                        },
+                        "http": {
+                            "type": "object",
+                            "properties": {
+                                "maxResponseBytes": {
+                                    "type": "integer"
+                                },
+                                "maxTimeout": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "httpDeny": {
+                            "type": "object",
+                            "properties": {
+                                "configTemplateName": {
+                                    "type": "string"
+                                },
+                                "defaultConfig": {
+                                    "type": "object",
+                                    "properties": {
+                                        "denyCIDRs": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "denyHosts": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "enabled": {
+                                            "type": "boolean"
+                                        },
+                                        "name": {
+                                            "type": "string"
+                                        }
+                                    }
+                                },
+                                "installConfigTemplate": {
+                                    "type": "boolean"
+                                }
+                            }
                         },
                         "step": {
                             "type": "object",
