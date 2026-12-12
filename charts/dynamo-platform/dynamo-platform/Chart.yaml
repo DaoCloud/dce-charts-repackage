@@ -1,7 +1,7 @@
 annotations:
   dynamo.nvidia.com/grove-version: v0.2.0-beta1
   images: |-
-    - image: nvcr.m.daocloud.io/nvidia/ai-dynamo/kubernetes-operator:1.7.0
+    - image: nvcr.m.daocloud.io/nvidia/ai-dynamo/kubernetes-operator:1.7.1
       name: dynamo-operator
     - image: docker.m.daocloud.io/library/python:3.12-slim
       name: dynamo-preflight
@@ -20,7 +20,7 @@ annotations:
     - image: ghcr.m.daocloud.io/ai-dynamo/grove/grove-initc:v0.2.0-beta1
       name: grove-initc
 apiVersion: v2
-appVersion: 1.7.0
+appVersion: 1.7.1
 description: A Helm chart for NVIDIA Dynamo Platform.
 home: https://nvidia.com
 kubeVersion: '>=1.30.0-0'
@@ -29,10 +29,10 @@ maintainers:
     url: https://www.nvidia.com
 name: dynamo-platform
 type: application
-version: 1.7.0
+version: 1.7.1
 dependencies:
   - name: dynamo-platform
-    version: "1.7.0"
+    version: "1.7.1"
     repository: "https://helm.ngc.nvidia.com/nvidia/ai-dynamo"
 keywords:
   - ai
