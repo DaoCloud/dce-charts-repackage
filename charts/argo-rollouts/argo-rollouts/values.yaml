@@ -58,7 +58,7 @@ argo-rollouts:
 
     imageRegistry: quay.m.daocloud.io
     repository: argoproj/argo-rollouts
-    tag: v1.10.2
+    tag: v1.11.0
   controller:
     # -- Value of label `app.kubernetes.io/component`
     component: rollouts-controller
@@ -105,7 +105,7 @@ argo-rollouts:
       # -- Repository to use
       repository: argoproj/argo-rollouts
       # -- Overrides the image tag (default is the chart appVersion)
-      tag: "v1.10.2"
+      tag: "v1.11.0"
       # -- Image pull policy
       pullPolicy: IfNotPresent
     # -- Enable AWS target group verification before progressing through steps (requires AWS privileges)
@@ -361,7 +361,7 @@ argo-rollouts:
       # --  Repository to use
       repository: argoproj/kubectl-argo-rollouts
       # -- Overrides the image tag (default is the chart appVersion)
-      tag: "v1.10.2"
+      tag: "v1.11.0"
       # -- Image pull policy
       pullPolicy: IfNotPresent
     # -- Set the root path of the dashboard (e.g. `/rollouts`). Useful when running behind a reverse proxy with a path prefix.
