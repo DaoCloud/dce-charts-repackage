@@ -55,7 +55,7 @@ argo-cd:
       # -- If defined, a repository applied to all Argo CD deployments
       repository: argoproj/argocd
       # -- Overrides the global Argo CD image tag whose default is the chart appVersion
-      tag: "v3.6.4"
+      tag: "v3.6.6"
       # -- If defined, a imagePullPolicy applied to all Argo CD deployments
       imagePullPolicy: IfNotPresent
       registry: quay.m.daocloud.io
@@ -857,6 +857,8 @@ argo-cd:
     #    emptyDir: {}
 
     ## Application controller emptyDir volumes
+    # -- Volume sources for `home`, `tmp`. Unset entries use the component emptyDir settings.
+    existingVolumes: {}
     emptyDir:
       # -- EmptyDir size limit for application controller
       # @default -- `""` (defaults not set if not specified i.e. no size limit)
@@ -1269,6 +1271,8 @@ argo-cd:
     # -- Additional volumes to the dex pod
     volumes: []
     ## Dex server emptyDir volumes
+    # -- Volume sources for `staticFiles`, `dexConfig`. Unset entries use the component emptyDir settings.
+    existingVolumes: {}
     emptyDir:
       # -- EmptyDir size limit for Dex server
       # @default -- `""` (defaults not set if not specified i.e. no size limit)
@@ -1957,6 +1961,12 @@ argo-cd:
     # -- External Redis Secret annotations
     secretAnnotations: {}
   redisSecretInit:
+    # -- (int) Maximum lifetime of the secret initialization Job in seconds
+    activeDeadlineSeconds: null
+    # -- (int) Maximum retries for the secret initialization Job
+    backoffLimit: null
+    # -- (bool) Override the ServiceAccount token mount policy on the secret initialization Pod
+    automountServiceAccountToken: null
     # -- Enable Redis secret initialization. If disabled, secret must be provisioned by alternative methods
     enabled: true
     # -- Redis secret-init name
@@ -1967,7 +1977,7 @@ argo-cd:
       repository: "argoproj/argocd" # defaults to global.image.repository
       # -- Tag to use for the Redis secret-init Job
       # @default -- `""` (defaults to global.image.tag)
-      tag: "v3.6.4" # defaults to global.image.tag
+      tag: "v3.6.6" # defaults to global.image.tag
       # -- Image pull policy for the Redis secret-init Job
       # @default -- `""` (defaults to global.image.imagePullPolicy)
       imagePullPolicy: "" # IfNotPresent
@@ -2276,6 +2286,8 @@ argo-cd:
     #    emptyDir: {}
 
     ## Argo CD server emptyDir volumes
+    # -- Volume sources for `pluginsHome`, `tmp`, `extensions`. Unset entries use the component emptyDir settings.
+    existingVolumes: {}
     emptyDir:
       # -- EmptyDir size limit for the Argo CD server
       # @default -- `""` (defaults not set if not specified i.e. no size limit)
@@ -3479,6 +3491,8 @@ argo-cd:
     # -- List of extra volumes to add
     extraVolumes: []
     ## ApplicationSet controller emptyDir volumes
+    # -- Volume sources for `gpgKeyring`, `tmp`. Unset entries use the component emptyDir settings.
+    existingVolumes: {}
     emptyDir:
       # -- EmptyDir size limit for applicationSet controller
       # @default -- `""` (defaults not set if not specified i.e. no size limit)
