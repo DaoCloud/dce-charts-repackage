@@ -21,7 +21,7 @@ jenkins:
       SchedulerName: ""
     Name: jenkins-master
     Image: "amamba-io/jenkins"
-    ImageTag: "v0.7.0-2.541.3"
+    ImageTag: "v0.8.0-2.580.3"
     ImagePullPolicy: "IfNotPresent"
     ImagePullSecret: ""
     Component: "jenkins-master"
@@ -30,6 +30,8 @@ jenkins:
     HostNetworking: false
     AdminUser: admin
     AdminPassword: ""
+    # Existing Secret in the release namespace. Include event-proxy-token when the event proxy is enabled.
+    ExistingSecret: ""
     resources: {}
     # requests:
     #   cpu: "1"
@@ -103,7 +105,6 @@ jenkins:
     CSRF:
       DefaultCrumbIssuer:
         Enabled: true
-        ProxyCompatability: true
     CLI: false
     # Kubernetes service type for the JNLP slave service
     # SETTING THIS TO "LoadBalancer" IS A HUGE SECURITY RISK: https://github.com/kubernetes/charts/issues/1341
@@ -285,7 +286,34 @@ jenkins:
         println "Saving changes."
         jenkinsInstance.save()
       # init admin user if not oic auth
-      Users: "import jenkins.model.*\nimport hudson.security.*\n\ndef adminUsername = System.getenv('ADMIN_USER')\ndef adminPassword = System.getenv('ADMIN_PASSWORD')\nif (!adminUsername || !adminPassword) {\n  println \"Warning: ADMIN_USER or ADMIN_PASSWORD environment variables are not set. It's dangerous to run Jenkins without authentication.\"\n  return\n}\ndef instance = Jenkins.getInstance()\ndef hudsonRealm = instance.getSecurityRealm()\nif (!(hudsonRealm instanceof HudsonPrivateSecurityRealm)) {\n  // turn off oidc auth\n  println \"Disable admin user setup due to oic auth...\"\n  return\n}\nhudsonRealm = new HudsonPrivateSecurityRealm(false)\ninstance.setSecurityRealm(hudsonRealm)\ndef existingUser = hudsonRealm.getUser(adminUsername)\nif (existingUser) {\n  println \"User '${adminUsername}' already exists. Updating password.\"\n} else {\n  println \"Creating new user '${adminUsername}'.\"\n}\nhudsonRealm.createAccount(adminUsername, adminPassword)\ninstance.save()\nprintln \"User '${adminUsername}' has been configured successfully.\"  "
+      Users: |-
+        import jenkins.model.*
+        import hudson.security.*
+
+        def adminUsername = System.getenv('ADMIN_USER')
+        def adminPassword = System.getenv('ADMIN_PASSWORD')
+        if (!adminUsername || !adminPassword) {
+          println "Warning: ADMIN_USER or ADMIN_PASSWORD environment variables are not set. It's dangerous to run Jenkins without authentication."
+          return
+        }
+        def instance = Jenkins.getInstance()
+        def hudsonRealm = instance.getSecurityRealm()
+        if (!(hudsonRealm instanceof HudsonPrivateSecurityRealm)) {
+          // turn off oidc auth
+          println "Disable admin user setup due to oic auth..."
+          return
+        }
+        hudsonRealm = new HudsonPrivateSecurityRealm(false)
+        instance.setSecurityRealm(hudsonRealm)
+        def existingUser = hudsonRealm.getUser(adminUsername)
+        if (existingUser) {
+          println "User '${adminUsername}' already exists. Updating password."
+        } else {
+          println "Creating new user '${adminUsername}'."
+        }
+        hudsonRealm.createAccount(adminUsername, adminPassword)
+        instance.save()
+        println "User '${adminUsername}' has been configured successfully."  
     CustomConfigMap: false
     # By default, the configMap is only used to set the initial config the first time
     # that the chart is installed.  Setting `OverwriteConfig` to `true` will overwrite
@@ -315,7 +343,7 @@ jenkins:
   Agent:
     Enabled: true
     Image: "amamba-io/inbound-agent"
-    ImageTag: jdk21
+    ImageTag: 3396.ve02b_5cde31b_2-5-alpine3.24-jdk21
     CustomJenkinsLabels: []
     Component: "jenkins-inbound-agent"
     Privileged: false
@@ -352,21 +380,21 @@ jenkins:
     Builder:
       Base:
         Image: amamba-io/jenkins-agent-base
-        ImageTag: v0.7.0
+        ImageTag: v0.8.0
       NodeJs:
         Image: amamba-io/jenkins-agent-nodejs
-        ImageTag: v0.7.0-16.20.2
+        ImageTag: v0.8.0-16.20.2
         # Versions for auto generator Jenkins CASC Config and relock_k8s images.
         # must build image first.
       Maven:
         Image: amamba-io/jenkins-agent-maven
-        ImageTag: v0.7.0-jdk8
+        ImageTag: v0.8.0-jdk8
       Golang:
         Image: amamba-io/jenkins-agent-go
-        ImageTag: v0.7.0-1.22.6
+        ImageTag: v0.8.0-1.22.6
       Python:
         Image: amamba-io/jenkins-agent-python
-        ImageTag: v0.7.0-3.8.19
+        ImageTag: v0.8.0-3.8.19
       ContainerRuntime: podman # Available values: docker, podman
       # Registry configuration for podman (registries.conf content)
       # If not set, the image-baked registries.conf will be used
@@ -421,7 +449,7 @@ jenkins:
     image:
       registry: release.daocloud.io
       repository: amamba/amamba-event-proxy
-      tag: "v0.40.0"
+      tag: "v0.42.0"
     imagePullPolicy: IfNotPresent
     configMap:
       eventProxy:

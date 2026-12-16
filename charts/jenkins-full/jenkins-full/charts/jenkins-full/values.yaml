@@ -20,7 +20,7 @@ Master:
     SchedulerName: ""
   Name: jenkins-master
   Image: "amamba-io/jenkins"
-  ImageTag: "v0.7.0-2.541.3"
+  ImageTag: "v0.8.0-2.580.3"
   ImagePullPolicy: "IfNotPresent"
   ImagePullSecret: ""
   Component: "jenkins-master"
@@ -104,7 +104,6 @@ Master:
   CSRF:
     DefaultCrumbIssuer:
       Enabled: true
-      ProxyCompatability: true
   CLI: false
   # Kubernetes service type for the JNLP slave service
   # SETTING THIS TO "LoadBalancer" IS A HUGE SECURITY RISK: https://github.com/kubernetes/charts/issues/1341
@@ -350,7 +349,7 @@ Master:
 Agent:
   Enabled: true
   Image: "amamba-io/inbound-agent"
-  ImageTag: jdk21
+  ImageTag: 3396.ve02b_5cde31b_2-5-alpine3.24-jdk21
   CustomJenkinsLabels: []
   Component: "jenkins-inbound-agent"
   Privileged: false
@@ -387,36 +386,36 @@ Agent:
   Builder:
     Base:
       Image: amamba-io/jenkins-agent-base
-      ImageTag: v0.7.0
+      ImageTag: v0.8.0
     NodeJs:
       Image: amamba-io/jenkins-agent-nodejs
-      ImageTag: v0.7.0-16.20.2
+      ImageTag: v0.8.0-16.20.2
       # Versions for auto generator Jenkins CASC Config and relock_k8s images.
       # must build image first.
       Versions:
-        - v0.7.0-18.20.4
-        - v0.7.0-20.17.0
+        - v0.8.0-18.20.4
+        - v0.8.0-20.17.0
     Maven:
       Image: amamba-io/jenkins-agent-maven
-      ImageTag: v0.7.0-jdk8
+      ImageTag: v0.8.0-jdk8
       Versions:
-        - v0.7.0-jdk11
-        - v0.7.0-jdk17
-        - v0.7.0-jdk21
+        - v0.8.0-jdk11
+        - v0.8.0-jdk17
+        - v0.8.0-jdk21
     Golang:
       Image: amamba-io/jenkins-agent-go
-      ImageTag: v0.7.0-1.22.6
+      ImageTag: v0.8.0-1.22.6
       Versions:
-        - v0.7.0-1.17.13
-        - v0.7.0-1.18.10
-        - v0.7.0-1.20.14
+        - v0.8.0-1.17.13
+        - v0.8.0-1.18.10
+        - v0.8.0-1.20.14
     Python:
       Image: amamba-io/jenkins-agent-python
-      ImageTag: v0.7.0-3.8.19
+      ImageTag: v0.8.0-3.8.19
       Versions:
-        - v0.7.0-2.7.9
-        - v0.7.0-3.10.9
-        - v0.7.0-3.11.9
+        - v0.8.0-2.7.9
+        - v0.8.0-3.10.9
+        - v0.8.0-3.11.9
     ContainerRuntime: podman # Available values: docker, podman
     # Registry configuration for podman (registries.conf content)
     # If not set, the image-baked registries.conf will be used
@@ -479,7 +478,7 @@ eventProxy:
   image:
     registry: release.daocloud.io
     repository: amamba/amamba-event-proxy
-    tag: "v0.40.0"
+    tag: "v0.42.0"
   imagePullPolicy: IfNotPresent
   configMap:
     eventProxy:

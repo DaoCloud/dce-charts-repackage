@@ -73,12 +73,12 @@ spec:
           - name: ADMIN_PASSWORD
             valueFrom:
               secretKeyRef:
-                name: {{ template "jenkins.fullname" . }}
+                name: {{ template "jenkins.credentialsSecretName" . }}
                 key: jenkins-admin-password
           - name: ADMIN_USER
             valueFrom:
               secretKeyRef:
-                name: {{ template "jenkins.fullname" . }}
+                name: {{ template "jenkins.credentialsSecretName" . }}
                 key: jenkins-admin-user
           {{- end }}
           {{- if .Values.Master.InitContainerEnv }}
@@ -166,12 +166,12 @@ spec:
             - name: ADMIN_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ template "jenkins.fullname" . }}
+                  name: {{ template "jenkins.credentialsSecretName" . }}
                   key: jenkins-admin-password
             - name: ADMIN_USER
               valueFrom:
                 secretKeyRef:
-                  name: {{ template "jenkins.fullname" . }}
+                  name: {{ template "jenkins.credentialsSecretName" . }}
                   key: jenkins-admin-user
             {{- end }}
             {{- if .Values.Master.ContainerEnv }}
