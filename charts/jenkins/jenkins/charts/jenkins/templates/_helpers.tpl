@@ -28,6 +28,10 @@ If release name contains chart name it will be used as a full name.
     {{- end -}}
 {{- end -}}
 
+{{- define "jenkins.credentialsSecretName" -}}
+{{- default (include "jenkins.fullname" .) .Values.Master.ExistingSecret -}}
+{{- end -}}
+
 {{/*
 Returns the admin password
 https://github.com/helm/charts/issues/5167#issuecomment-619137759
@@ -183,7 +187,7 @@ rateLimiterConfig: {{ toYaml .rateLimiterConfig | nindent 2 }}
 - name: AMAMBA_EVENTPROXY_TOKEN
   valueFrom:
     secretKeyRef:
-      name: {{ template "jenkins.fullname" . }}
+      name: {{ template "jenkins.credentialsSecretName" . }}
       key: event-proxy-token
 {{- end -}}
 

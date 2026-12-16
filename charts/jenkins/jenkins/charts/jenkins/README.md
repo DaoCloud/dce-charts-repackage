@@ -26,6 +26,10 @@ $ helm install --name my-release stable/jenkins
 
 The following tables list the configurable parameters of the Jenkins chart and their default values.
 
+### Install with an existing Secret
+
+Set `Master.ExistingSecret` to a Secret in the release namespace. Provide `jenkins-admin-user` and `jenkins-admin-password`. If the event proxy is enabled, provide `event-proxy-token` in the same Secret.
+
 ### Jenkins Master
 | Parameter                                           | Description                                                                      | Default                                                                       |
 | ---                                                 | ---                                                                              | ---                                                                           |
@@ -58,7 +62,6 @@ The following tables list the configurable parameters of the Jenkins chart and t
 | `Master.SlaveListenerPort`                          | Listening port for agents                                                        | `50000`                                                                       |
 | `Master.DisabledAgentProtocols`                     | Disabled agent protocols                                                         | `JNLP-connect JNLP2-connect`                                                  |
 | `Master.CSRF.DefaultCrumbIssuer.Enabled`            | Enable the default CSRF Crumb issuer                                             | `true`                                                                        |
-| `Master.CSRF.DefaultCrumbIssuer.ProxyCompatability` | Enable proxy compatibility                                                       | `true`                                                                        |
 | `Master.CLI`                                        | Enable CLI over remoting                                                         | `false`                                                                       |
 | `Master.LoadBalancerSourceRanges`                   | Allowed inbound IP addresses                                                     | `0.0.0.0/0`                                                                   |
 | `Master.LoadBalancerIP`                             | Optional fixed external IP                                                       | Not set                                                                       |
@@ -89,9 +92,9 @@ The following tables list the configurable parameters of the Jenkins chart and t
 | `Agent.AlwaysPullImage`     | Always pull agent container image before build                                                            | `false`                                                                      |
 | `Agent.CustomJenkinsLabels` | Append Jenkins labels to the agent                                                                        | `{}`                                                                         |
 | `Agent.Enabled`             | Enable Kubernetes plugin jnlp-agent podTemplate                                                           | `true`                                                                       |
-| `Agent.Image`               | Agent image name                                                                                          | `jenkinsci/jnlp-slave`                                                       |
+| `Agent.Image`               | Agent image name                                                                                          | `amamba-io/inbound-agent`                                                    |
 | `Agent.ImagePullSecret`     | Agent image pull secret                                                                                   | Not set                                                                      |
-| `Agent.ImageTag`            | Agent image tag                                                                                           | `2.62`                                                                       |
+| `Agent.ImageTag`            | Agent image tag                                                                                           | `3396.ve02b_5cde31b_2-5-alpine3.24-jdk21`                                    |
 | `Agent.Privileged`          | Agent privileged container                                                                                | `false`                                                                      |
 | `Agent.resources`           | Resources allocation (Requests and Limits)                                                                | `{requests: {cpu: 200m, memory: 256Mi}, limits: {cpu: 200m, memory: 256Mi}}` |
 | `Agent.volumes`             | Additional volumes                                                                                        | `nil`                                                                        |
