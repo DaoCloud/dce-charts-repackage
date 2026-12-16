@@ -1,35 +1,14 @@
 #!/bin/bash
-
-CURRENT_FILENAME=$( basename "$0" )
-CURRENT_DIR_PATH=$(cd "$CURRENT_FILENAME" || exit; pwd)
+set -euo pipefail
 
 KIND_KUBECONFIG=$1
+[ -f "$KIND_KUBECONFIG" ] || { echo "error, failed to find kubeconfig $KIND_KUBECONFIG"; exit 1; }
 
-[ -f "$KIND_KUBECONFIG" ] || { echo "error, failed to find kubeconfig $KIND_KUBECONFIG " ; exit 1 ; }
+helm repo update chart-museum --kubeconfig "$KIND_KUBECONFIG"
 
-echo "KIND_KUBECONFIG: $KIND_KUBECONFIG"
-
-helm repo update chart-museum  --kubeconfig ${KIND_KUBECONFIG}
-HELM_MUST_OPTION=" --timeout 10m0s --wait --debug --kubeconfig ${KIND_KUBECONFIG} "
-
-#==================== add your deploy code bellow =============
-set -x
-
-# install nvidia-vgpu need node having Nvidia GPU card, so skip install
-exit 0
-
-# Label GPU nodes for the wrapper chart's scheduler and device plugin selectors.
-kubectl label nodes --all nvidia.com/gpu.deploy.container-toolkit=true nvidia.com/vgpu.deploy.device-plugin=true --overwrite --kubeconfig ${KIND_KUBECONFIG}
-
-# Deploy nvidia-vgpu. HAMi 2.11 GPU settings use hami.devices.nvidia.*.
-helm install nvidia-vgpu chart-museum/nvidia-vgpu  ${HELM_MUST_OPTION}
-
-if (($?==0)) ; then
-  echo "succeeded to deploy $CHART_DIR"
-  exit 0
-else
-  echo "error, faild to deploy $CHART_DIR"
-    kubectl --kubeconfig ${KIND_KUBECONFIG} get pod -o wide -A
-
-  exit 1
-fi
+# Kind has no NVIDIA GPUs. Render the packaged chart to exercise its values validation.
+chart_dir="$(dirname "$0")/../../charts/nvidia-vgpu/nvidia-vgpu"
+helm template nvidia-vgpu chart-museum/nvidia-vgpu \
+  --version "$(yq -r '.version' "$chart_dir/Chart.yaml")" \
+  --kube-version "${K8S_VERSION:-v1.30.0}" \
+  --kubeconfig "$KIND_KUBECONFIG" >/dev/null
