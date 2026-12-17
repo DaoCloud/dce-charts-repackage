@@ -1,12 +1,12 @@
 annotations:
   dynamo.nvidia.com/grove-version: v0.2.0-beta1
 apiVersion: v2
-appVersion: 1.7.0
+appVersion: 1.7.1
 dependencies:
 - condition: dynamo-operator.enabled
   name: dynamo-operator
   repository: file://components/operator
-  version: 1.7.0
+  version: 1.7.1
 - condition: global.nats.install
   name: nats
   repository: https://nats-io.github.io/k8s/helm/charts/
@@ -36,4 +36,4 @@ maintainers:
   url: https://www.nvidia.com
 name: dynamo-platform
 type: application
-version: 1.7.0
+version: 1.7.1
