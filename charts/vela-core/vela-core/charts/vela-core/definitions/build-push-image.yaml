@@ -10,6 +10,7 @@ metadata:
   name: build-push-image
   namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  #{{ include "definitionRestrictions" (dict "name" "build-push-image" "kind" "WorkflowStepDefinition" "root" $) }}
   schematic:
     cue:
       template: |
@@ -126,6 +127,7 @@ spec:
         }
         parameter: {
         	// +usage=Specify the kaniko executor image. The default comes from the chart values.
+        	// +ui:advanced
         	kanikoExecutor: *"{{ include "global.images.image" (dict "imageRoot" .Values.definitionImages.kaniko) }}" | string
         	// +usage=Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts
         	context: #git | string
@@ -134,6 +136,7 @@ spec:
         	// +usage=Specify the image
         	image: string
         	// +usage=Specify the platform to build
+        	// +ui:advanced
         	platform?: string
         	// +usage=Specify the build args
         	buildArgs?: [...string]
@@ -155,6 +158,7 @@ spec:
         		}
         	}
         	// +usage=Specify the verbosity level
+        	// +ui:advanced
         	verbosity: *"info" | "panic" | "fatal" | "error" | "warn" | "debug" | "trace"
         }
 
