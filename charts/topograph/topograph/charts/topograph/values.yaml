@@ -1,10 +1,31 @@
+# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 # Default values for topology-generator.
 # This is a YAML-formatted file.
 # Declare variables to be passed into your templates.
 
+# Provider and engine configure the API server. The Node Observer sends empty
+# requests and retains provider settings only to derive its resource watches.
 provider:
   # See [supported providers](https://github.com/dsx-ai-factory/topograph/blob/main/docs/overview.md#supported-providers).
   name: test
+  # Use config.credentialsSecret for secrets. provider.creds is only for nonsecret
+  # identifiers (such as Lambda workspaceId); it is stored in the API ConfigMap.
+  # A nonempty provider.creds map takes precedence over config.credentialsSecret
+  # as a whole; the two maps are never merged.
   # params:
   #   accelerator:
   #     # Accelerator-domain discovery is independent of fabric discovery.
@@ -53,7 +74,7 @@ replicaCount: 1
 image:
   repository: nvcr.m.daocloud.io/nvidia/topograph/topograph
   # Overrides the image tag whose default is the chart appVersion.
-  tag: "v1.1.0"
+  tag: "v1.3.0"
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 nameOverride: ""
@@ -92,7 +113,8 @@ config:
   #   region:
   #     type: label
   #     key: topology.kubernetes.io/region
-  # Optional secret with API credentials
+  # Optional secret with API credentials, mounted only by the API server.
+  # Used together with the provider and engine above for Node Observer requests.
   # credentialsSecret:
 podAnnotations: {}
 podLabels: {}
@@ -292,15 +314,15 @@ tests:
   # /healthz and /metrics endpoints via the in-cluster Service.
   enabled: true
   # By default, test pods reuse the main topograph image. Topograph's
-  # default image is Alpine-based and ships with busybox wget, which the
+  # default image is Ubuntu-based and ships with GNU wget, which the
   # test probes use -- no additional image pull is needed, including in
-  # air-gapped environments. If your mirrored image lacks busybox wget,
+  # air-gapped environments. If your mirrored image lacks wget,
   # override either field to point at an image that ships wget. Leave both empty
   # to reuse the main image.
   image:
     repository: ""
     tag: ""
-  # Resources for each test pod's container. The probes run a single busybox
+  # Resources for each test pod's container. The probes run a single
   # wget against the Service, so the small requests are enough and the limits
   # leave ample headroom. Setting both lets `helm test` pods be admitted in
   # namespaces whose ResourceQuota requires requests and limits. If a namespace
@@ -318,6 +340,9 @@ tests:
 # then triggers topology regeneration.
 nodeObserver:
   replicaCount: 1
+  # Port serving the /healthz endpoint that the liveness and readiness probes
+  # call.
+  port: 8080
   serviceAccount:
     create: true
     automount: true
@@ -342,6 +367,8 @@ nodeObserver:
       containerName: topograph
     trigger:
     # nodeSelector: {}
+    # nodeLabels: []  # Defaults to the provider's topologyLabels when omitted.
+    # nodeReadiness: false  # Opt in to readiness-based regeneration.
     # podSelector: {}
   podAnnotations: {}
   podLabels: {}
@@ -369,6 +396,42 @@ nodeObserver:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+# Optional addons publish extra node-scoped data next to the topology the
+# provider discovers. They are independent of provider.name and need
+# nodeDataBroker.enabled=true. The NodeNICTopology CRD ships in crds/; Helm
+# installs it but never upgrades or deletes it.
+addons:
+  # Pairs each neighbor-bearing PCI NIC with the closest GPUs, reports optional
+  # LLDP switch names, and publishes one NodeNICTopology per Node for the
+  # SR-IOV DRA driver. See docs/reference/nic-topology.md.
+  nicTopology:
+    enabled: false
+    # How often each broker re-collects and, if the mapping changed, republishes.
+    refreshInterval: 10m
+    switchSource:
+      # LLDP advertises the remote switch name when available. NIC discovery
+      # selection requires an LLDP neighbor, but no interface-name pattern.
+      name: host-lldp
+      hostLLDP:
+        # Absolute path of the host lldpd control socket. Its parent directory
+        # must exist on the Node and is mounted read-only at /host/lldpd; a
+        # missing socket is logged and retried. The whole directory is visible
+        # to the broker, so run lldpd with its socket in a dedicated directory
+        # (for example /run/lldpd/lldpd.socket) rather than /var/run or /run.
+        # The broker runs as a non-root user: grant it access to the socket's
+        # group through nodeDataBroker.podSecurityContext.supplementalGroups,
+        # never group 0.
+        socket: /var/run/lldpd.socket
+    # GPUs and their PCI paths to each NIC are read from host sysfs and the
+    # NVIDIA driver's /proc/driver/nvidia entries; nvidia-smi is not used.
+    # Pairing a ConnectX-8 Data Direct function with its NIC needs PCI VPD,
+    # which the kernel exposes to root only. A short-lived init container
+    # (vpd-reader) therefore runs as UID 0, with all capabilities dropped
+    # and host sysfs read-only, and hands the VPD to the non-root broker
+    # through an emptyDir. The broker pod also mounts host paths (host-sys
+    # and host-lldpd-socket). The release namespace must therefore admit
+    # hostPath volumes and a root init container: Pod Security "privileged".
+    # "baseline" and "restricted" both reject the pod.
 # Node Data Broker collects per-node topology attributes as annotations.
 nodeDataBroker:
   enabled: true
