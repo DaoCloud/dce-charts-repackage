@@ -7,7 +7,7 @@ replicaCount: 1
 image:
   repository: ai-dynamo/grove/grove-operator
   # Overrides the image tag whose default is the chart appVersion.
-  tag: v0.2.0-beta1
+  tag: v0.2.1-beta1
   # This sets the pull policy for images.
   pullPolicy: IfNotPresent
   registry: ghcr.m.daocloud.io
@@ -244,11 +244,11 @@ crdInstaller:
   image:
     repository: ai-dynamo/grove/grove-install-crds
     # Overrides the image tag whose default is the chart appVersion.
-    tag: v0.2.0-beta1
+    tag: v0.2.1-beta1
     pullPolicy: IfNotPresent
     registry: ghcr.m.daocloud.io
 initContainer:
   image:
     registry: ghcr.m.daocloud.io
     repository: ai-dynamo/grove/grove-initc
-    tag: v0.2.0-beta1
+    tag: v0.2.1-beta1
