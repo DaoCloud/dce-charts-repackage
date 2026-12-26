@@ -848,6 +848,8 @@ controller:
   #    emptyDir: {}
 
   ## Application controller emptyDir volumes
+  # -- Volume sources for `home`, `tmp`. Unset entries use the component emptyDir settings.
+  existingVolumes: {}
   emptyDir:
     # -- EmptyDir size limit for application controller
     # @default -- `""` (defaults not set if not specified i.e. no size limit)
@@ -1253,6 +1255,8 @@ dex:
   # -- Additional volumes to the dex pod
   volumes: []
   ## Dex server emptyDir volumes
+  # -- Volume sources for `staticFiles`, `dexConfig`. Unset entries use the component emptyDir settings.
+  existingVolumes: {}
   emptyDir:
     # -- EmptyDir size limit for Dex server
     # @default -- `""` (defaults not set if not specified i.e. no size limit)
@@ -1543,7 +1547,7 @@ redis:
       # -- Repository to use for the redis-exporter
       repository: ghcr.io/oliver006/redis_exporter
       # -- Tag to use for the redis-exporter
-      tag: v1.99.0
+      tag: v1.100.0
       # -- Image pull policy for the redis-exporter
       # @default -- `""` (defaults to global.image.imagePullPolicy)
       imagePullPolicy: ""
@@ -1801,7 +1805,7 @@ redis-ha:
     # -- Enable Prometheus redis-exporter sidecar
     enabled: false
     # -- Tag to use for the redis-exporter
-    tag: v1.99.0
+    tag: v1.100.0
     image:
       registry: docker.m.daocloud.io
       repository: oliver006/redis_exporter
@@ -1904,6 +1908,12 @@ externalRedis:
   # -- External Redis Secret annotations
   secretAnnotations: {}
 redisSecretInit:
+  # -- (int) Maximum lifetime of the secret initialization Job in seconds
+  activeDeadlineSeconds: null
+  # -- (int) Maximum retries for the secret initialization Job
+  backoffLimit: null
+  # -- (bool) Override the ServiceAccount token mount policy on the secret initialization Pod
+  automountServiceAccountToken: null
   # -- Enable Redis secret initialization. If disabled, secret must be provisioned by alternative methods
   enabled: true
   # -- Redis secret-init name
@@ -1976,7 +1986,7 @@ redisSecretInit:
   image:
     registry: quay.m.daocloud.io
     repository: argoproj/argocd
-    tag: v3.6.4
+    tag: v3.6.7
     imagePullPolicy: ""
 ## Server
 server:
@@ -2111,7 +2121,7 @@ server:
       # -- Repository to use for extension installer image
       repository: "argoprojlabs/argocd-extension-installer"
       # -- Tag to use for extension installer image
-      tag: "v1.1.0"
+      tag: "v1.1.1"
       # -- Image pull policy for extensions
       # @default -- `""` (defaults to global.image.imagePullPolicy)
       imagePullPolicy: ""
@@ -2211,6 +2221,8 @@ server:
   #    emptyDir: {}
 
   ## Argo CD server emptyDir volumes
+  # -- Volume sources for `pluginsHome`, `tmp`, `extensions`. Unset entries use the component emptyDir settings.
+  existingVolumes: {}
   emptyDir:
     # -- EmptyDir size limit for the Argo CD server
     # @default -- `""` (defaults not set if not specified i.e. no size limit)
@@ -3402,6 +3414,8 @@ applicationSet:
   # -- List of extra volumes to add
   extraVolumes: []
   ## ApplicationSet controller emptyDir volumes
+  # -- Volume sources for `gpgKeyring`, `tmp`. Unset entries use the component emptyDir settings.
+  existingVolumes: {}
   emptyDir:
     # -- EmptyDir size limit for applicationSet controller
     # @default -- `""` (defaults not set if not specified i.e. no size limit)
