@@ -6,8 +6,9 @@ metadata:
   annotations:
     definition.oam.dev/description: Enable public web traffic for the component without creating a Service.
   labels:
-    custom.definition.oam.dev/deprecated: "true"
     custom.definition.oam.dev/ui-hidden: "true"
+    definition.oam.dev/deprecated: "true"
+    definition.oam.dev/permit-deprecated-usage: "true"
   name: pure-ingress
   namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
@@ -15,6 +16,7 @@ spec:
     - '*'
   conflictsWith: []
   podDisruptive: false
+  #{{ include "definitionRestrictions" (dict "name" "pure-ingress" "kind" "TraitDefinition" "root" $) }}
   schematic:
     cue:
       template: |
@@ -62,11 +64,12 @@ spec:
         }
   status:
     customStatus: |-
-      let igs = context.outputs.ingress.status.loadBalancer.ingress
-      if igs == _|_ {
+      let lb = context.outputs.ingress.status.loadBalancer
+      if lb.ingress == _|_ {
       	message: "No loadBalancer found, visiting by using 'vela port-forward " + context.appName + " --route'\n"
       }
-      if len(igs) > 0 {
+      if lb.ingress != _|_ if len(lb.ingress) > 0 {
+      	let igs = lb.ingress
       	let rules = context.outputs.ingress.spec.rules
       	host: *"" | string
       	if rules != _|_ if len(rules) > 0 if rules[0].host != _|_ {
