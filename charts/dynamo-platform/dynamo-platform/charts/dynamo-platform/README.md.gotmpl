@@ -97,7 +97,9 @@ For customized names, use the exact resource names from the rendered hooks.
 
 Settings under `upgradePreflight.job` are shared defaults. A check can override individual fields
 under `upgradePreflight.checks.<checkName>.job`. Unspecified fields inherit the shared value;
-`affinity`, `podSecurityContext`, and `imagePullSecrets` replace the shared field as a whole.
+`image`, `affinity`, `podSecurityContext`, and `imagePullSecrets` replace the shared field as a whole.
+Both preflight image settings accept a full image string or an object with `registry`, `repository`, and `tag`.
+When overriding a check-specific image with an object, specify all three fields.
 
 Releases are listed newest first. Read bottom-up through releases newer than your installed version,
 up to your target version. Each entry describes changes introduced in that release. Releases and

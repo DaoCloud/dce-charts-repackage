@@ -70,7 +70,10 @@ dynamo-operator:
     # -- Validate externally managed Grove before installing/upgrading the operator. Disable only with a separate compatibility gate.
     enabled: true
     # -- Image containing Python 3 (standard library only). Override for an internal registry.
-    image: docker.m.daocloud.io/library/python:3.12-slim
+    image:
+      registry: docker.m.daocloud.io
+      repository: library/python
+      tag: "3.12-slim"
     # -- Existing pull secrets for the Grove preflight image.
     imagePullSecrets: []
     # -- Maximum Job duration in seconds, including retries.
@@ -95,7 +98,10 @@ dynamo-operator:
   upgradePreflight:
     job:
       # -- Image containing Python 3 (standard library only). Override for an internal registry.
-      image: docker.m.daocloud.io/library/python:3.12-slim
+      image:
+        registry: docker.m.daocloud.io
+        repository: library/python
+        tag: "3.12-slim"
       # -- Existing pull secrets shared by the upgrade preflight Jobs.
       imagePullSecrets: []
       # -- Maximum duration of each preflight Job in seconds, including retries.
@@ -110,7 +116,7 @@ dynamo-operator:
       # Reject Helm transitions that skip one or more Dynamo minor releases.
       upgradePath:
         # -- Per-check overrides of upgradePreflight.job. Unspecified fields inherit the shared
-        # defaults; affinity, podSecurityContext, and imagePullSecrets replace them as whole values.
+        # defaults; image, affinity, podSecurityContext, and imagePullSecrets replace them as whole values.
         job: {}
         # -- Target minor (N.M) allowed for an otherwise unsupported forward upgrade.
         # The value is ignored for other target minors and never bypasses other checks.

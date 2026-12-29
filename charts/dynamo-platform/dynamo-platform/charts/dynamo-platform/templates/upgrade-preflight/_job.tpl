@@ -58,7 +58,7 @@ spec:
       {{- end }}
       containers:
         - name: {{ .checkID }}
-          image: {{ $config.image | quote }}
+          image: {{ if kindIs "string" $config.image }}{{ $config.image | quote }}{{ else }}{{ printf "%s/%s:%s" $config.image.registry $config.image.repository $config.image.tag | quote }}{{ end }}
           command: [python3, -c]
           args:
             - |
