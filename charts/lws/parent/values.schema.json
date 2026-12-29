@@ -13,7 +13,18 @@
         "enablePrometheus": {
           "type": "boolean"
         },
+        "serviceMonitor": {
+          "type": "object",
+          "properties": {
+            "extraLabels": {
+              "type": "object"
+            }
+          }
+        },
         "enableCertManager": {
+          "type": "boolean"
+        },
+        "enableDisaggregatedSet": {
           "type": "boolean"
         },
         "replicaCount": {
@@ -100,6 +111,9 @@
             }
           }
         },
+        "priorityClassName": {
+          "type": "string"
+        },
         "nodeSelector": {
           "type": "object"
         },
@@ -111,6 +125,12 @@
         },
         "gangSchedulingManagement": {
           "type": "object"
+        },
+        "featureGates": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          }
         }
       }
     }

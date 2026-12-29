@@ -5,7 +5,16 @@
 nameOverride: ""
 fullnameOverride: ""
 enablePrometheus: false
+serviceMonitor:
+  extraLabels: {}
+  # Example override:
+  #   extraLabels:
+  #     release: my-prometheus-sm-selector
 enableCertManager: false
+# enableDisaggregatedSet installs the DisaggregatedSet editor/viewer/admin
+# ClusterRoles and the validating webhook. The CRD (under crds/), the
+# bundled controller, and its manager RBAC are always installed.
+enableDisaggregatedSet: false
 replicaCount: 1
 imagePullSecrets: []
 # Customize controlerManager
@@ -13,7 +22,7 @@ image:
   manager:
     repository: lws/lws
     # tag, if defined will use the given image tag, else Chart.AppVersion will be used
-    tag: v0.8.0
+    tag: v0.11.1
     pullPolicy: IfNotPresent
     registry: k8s.m.daocloud.io
 podAnnotations: {}
@@ -49,6 +58,7 @@ resources:
   limits:
     cpu: "1"
     memory: 1Gi
+priorityClassName: ""
 nodeSelector: {}
 tolerations: []
 affinity: {}
@@ -57,3 +67,5 @@ affinity: {}
 # gangSchedulingManagement:
 #   schedulerProvider: volcano
 gangSchedulingManagement: {}
+# Alpha LWS feature gates. WorkloadAwareScheduling is disabled by default.
+featureGates: {}
