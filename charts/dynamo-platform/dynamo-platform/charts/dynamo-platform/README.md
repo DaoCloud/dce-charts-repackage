@@ -97,7 +97,9 @@ For customized names, use the exact resource names from the rendered hooks.
 
 Settings under `upgradePreflight.job` are shared defaults. A check can override individual fields
 under `upgradePreflight.checks.<checkName>.job`. Unspecified fields inherit the shared value;
-`affinity`, `podSecurityContext`, and `imagePullSecrets` replace the shared field as a whole.
+`image`, `affinity`, `podSecurityContext`, and `imagePullSecrets` replace the shared field as a whole.
+Both preflight image settings accept a full image string or an object with `registry`, `repository`, and `tag`.
+When overriding a check-specific image with an object, specify all three fields.
 
 Releases are listed newest first. Read bottom-up through releases newer than your installed version,
 up to your target version. Each entry describes changes introduced in that release. Releases and
@@ -1080,7 +1082,7 @@ Kubernetes: `>=1.30.0-0`
 | global.snapshot.install | bool | `false` | Whether this chart should install the bundled Snapshot subchart (github.com/ai-dynamo/snapshot): its operator, node agent, and CRDs. NOTE: For production environments, it is recommended to install Snapshot separately. |
 | dynamo-operator.dgdr.outputCopierImage | string | `""` | Complete output-copier image reference for v1beta1 DGDR profiling Jobs. Empty uses the operator default; per-DGDR image overrides take precedence. See "DGDR Output-Copier Image" in the platform chart README for image requirements. |
 | dynamo-operator.grovePreflight.enabled | bool | `true` | Validate externally managed Grove before installing/upgrading the operator. Disable only with a separate compatibility gate. |
-| dynamo-operator.grovePreflight.image | string | `"docker.io/library/python:3.12-slim"` | Image containing Python 3 (standard library only). Override for an internal registry. |
+| dynamo-operator.grovePreflight.image | object | `{"registry":"docker.m.daocloud.io","repository":"library/python","tag":"3.12-slim"}` | Image containing Python 3 (standard library only). Override for an internal registry. |
 | dynamo-operator.grovePreflight.imagePullSecrets | list | `[]` | Existing pull secrets for the Grove preflight image. |
 | dynamo-operator.grovePreflight.activeDeadlineSeconds | int | `120` | Maximum Job duration in seconds, including retries. |
 | dynamo-operator.grovePreflight.affinity | object | `{}` | Independent preflight affinity. Does not inherit controllerManager.affinity. |
@@ -1089,12 +1091,12 @@ Kubernetes: `>=1.30.0-0`
 | dynamo-operator.grovePreflight.deploymentName | string | `""` | External Grove Deployment name. Requires namespace; empty discovers by container name. |
 | dynamo-operator.enabled | bool | `true` | Whether to enable the Dynamo Kubernetes operator deployment |
 | dynamo-operator.upgradeCRD | bool | `true` | Whether the cluster-wide operator applies CRDs from its image through the crd-apply init container. When false, the chart installs no CRDs; apply them separately before starting a cluster-wide operator. Namespace-restricted installations must set this to false and use the CRDs managed by the cluster-wide operator. |
-| dynamo-operator.upgradePreflight.job.image | string | `"docker.io/library/python:3.12-slim"` | Image containing Python 3 (standard library only). Override for an internal registry. |
+| dynamo-operator.upgradePreflight.job.image | object | `{"registry":"docker.m.daocloud.io","repository":"library/python","tag":"3.12-slim"}` | Image containing Python 3 (standard library only). Override for an internal registry. |
 | dynamo-operator.upgradePreflight.job.imagePullSecrets | list | `[]` | Existing pull secrets shared by the upgrade preflight Jobs. |
 | dynamo-operator.upgradePreflight.job.activeDeadlineSeconds | int | `120` | Maximum duration of each preflight Job in seconds, including retries. |
 | dynamo-operator.upgradePreflight.job.affinity | object | `{}` | Independent preflight affinity. Does not inherit controllerManager.affinity. |
 | dynamo-operator.upgradePreflight.job.podSecurityContext | string | `nil` | Full replacement of the preflight pod security context. Null uses runAsNonRoot: true, runAsUser: 65532, and seccompProfile.type: RuntimeDefault. Omit runAsUser on OpenShift for admission to assign the namespace UID. |
-| dynamo-operator.upgradePreflight.checks.upgradePath.job | object | `{}` | Per-check overrides of upgradePreflight.job. Unspecified fields inherit the shared defaults; affinity, podSecurityContext, and imagePullSecrets replace them as whole values. |
+| dynamo-operator.upgradePreflight.checks.upgradePath.job | object | `{}` | Per-check overrides of upgradePreflight.job. Unspecified fields inherit the shared defaults; image, affinity, podSecurityContext, and imagePullSecrets replace them as whole values. |
 | dynamo-operator.upgradePreflight.checks.upgradePath.unsupportedUpgradeOverride | string | `""` | Target minor (N.M) allowed for an otherwise unsupported forward upgrade. The value is ignored for other target minors and never bypasses other checks. |
 | dynamo-operator.upgradePreflight.checks.upgradePath.unsupportedDowngradeOverride | string | `""` | Target minor (N.M) allowed for an otherwise unsupported downgrade. The value is ignored for other target minors and never bypasses other checks. |
 | dynamo-operator.natsAddr | string | `""` | NATS server address for operator communication. When empty, the operator uses bundled NATS only if global.nats.install=true; otherwise NATS is not configured. Format: `nats://hostname:4222` |

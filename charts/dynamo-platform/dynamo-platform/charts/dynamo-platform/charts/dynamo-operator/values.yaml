@@ -26,7 +26,10 @@ upgradeCRD: true
 upgradePreflight:
   job:
     # Image containing Python 3 (standard library only). Override for an internal registry.
-    image: docker.m.daocloud.io/library/python:3.12-slim
+    image:
+      registry: docker.m.daocloud.io
+      repository: library/python
+      tag: "3.12-slim"
     # Existing pull secrets shared by the upgrade preflight Jobs.
     imagePullSecrets: []
     # Maximum duration of each preflight Job in seconds, including retries.

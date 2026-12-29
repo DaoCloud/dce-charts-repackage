@@ -18,7 +18,10 @@ echo "CHART_DIRECTORY $(ls)"
 DYNAMO_OPERATOR_REGISTRY="nvcr.m.daocloud.io"
 DYNAMO_OPERATOR_REPOSITORY="nvidia/ai-dynamo/kubernetes-operator"
 DOCKER_REGISTRY="docker.m.daocloud.io"
-PREFLIGHT_IMAGE="${DOCKER_REGISTRY}/library/python:3.12-slim"
+PREFLIGHT_REPOSITORY="library/python"
+PREFLIGHT_TAG="3.12-slim"
+PREFLIGHT_IMAGE="${DOCKER_REGISTRY}/${PREFLIGHT_REPOSITORY}:${PREFLIGHT_TAG}"
+PREFLIGHT_IMAGE_VALUES="({\"registry\": \"${DOCKER_REGISTRY}\", \"repository\": \"${PREFLIGHT_REPOSITORY}\", \"tag\": \"${PREFLIGHT_TAG}\"} | .tag style=\"double\")"
 GHCR_REGISTRY="ghcr.m.daocloud.io"
 GROVE_OPERATOR_REPOSITORY="ai-dynamo/grove/grove-operator"
 GROVE_CRD_INSTALLER_REPOSITORY="ai-dynamo/grove/grove-install-crds"
@@ -37,8 +40,8 @@ patch_platform_values() {
 
   yq -i "
     ${prefix}.global.nats.install = false |
-    ${prefix}.\"dynamo-operator\".grovePreflight.image = \"${PREFLIGHT_IMAGE}\" |
-    ${prefix}.\"dynamo-operator\".upgradePreflight.job.image = \"${PREFLIGHT_IMAGE}\" |
+    ${prefix}.\"dynamo-operator\".grovePreflight.image = ${PREFLIGHT_IMAGE_VALUES} |
+    ${prefix}.\"dynamo-operator\".upgradePreflight.job.image = ${PREFLIGHT_IMAGE_VALUES} |
     ${prefix}.\"dynamo-operator\".metricsService.labels.\"${INSIGHT_LABEL}\" = \"insight\" |
     ${prefix}.\"dynamo-operator\".dynamo.metrics.podMonitors.labels.\"${INSIGHT_LABEL}\" = \"insight\" |
     ${prefix}.\"dynamo-operator\".controllerManager.manager.image.registry = \"${DYNAMO_OPERATOR_REGISTRY}\" |
@@ -76,7 +79,7 @@ patch_platform_values values.yaml '."dynamo-platform"'
 patch_platform_values charts/dynamo-platform/values.yaml ''
 
 yq -i "
-  .upgradePreflight.job.image = \"${PREFLIGHT_IMAGE}\" |
+  .upgradePreflight.job.image = ${PREFLIGHT_IMAGE_VALUES} |
   .metricsService.labels.\"${INSIGHT_LABEL}\" = \"insight\" |
   .dynamo.metrics.podMonitors.labels.\"${INSIGHT_LABEL}\" = \"insight\" |
   .controllerManager.manager.image.registry = \"${DYNAMO_OPERATOR_REGISTRY}\" |
@@ -132,6 +135,25 @@ if [ "$(uname)" = "Darwin" ]; then
 else
   sedi() { sed -i "$@"; }
 fi
+
+PLATFORM_CHART="charts/dynamo-platform"
+for template in templates/grove-preflight.yaml templates/upgrade-preflight/_job.tpl; do
+  sedi 's#image: {{ $config\.image | quote }}#image: {{ if kindIs "string" $config.image }}{{ $config.image | quote }}{{ else }}{{ printf "%s/%s:%s" $config.image.registry $config.image.repository $config.image.tag | quote }}{{ end }}#' "${PLATFORM_CHART}/${template}"
+done
+
+for file in values.yaml "${PLATFORM_CHART}/values.yaml"; do
+  sedi 's/defaults; affinity, podSecurityContext, and imagePullSecrets replace them as whole values./defaults; image, affinity, podSecurityContext, and imagePullSecrets replace them as whole values./' "$file"
+done
+
+for file in README.md "${PLATFORM_CHART}/README.md" "${PLATFORM_CHART}/README.md.gotmpl"; do
+  sedi 's/`affinity`, `podSecurityContext`, and `imagePullSecrets` replace the shared field as a whole\./`image`, `affinity`, `podSecurityContext`, and `imagePullSecrets` replace the shared field as a whole.\
+Both preflight image settings accept a full image string or an object with `registry`, `repository`, and `tag`.\
+When overriding a check-specific image with an object, specify all three fields./' "$file"
+done
+for file in README.md "${PLATFORM_CHART}/README.md"; do
+  sedi -E 's#(\| dynamo-operator\.(grovePreflight|upgradePreflight\.job)\.image \|) string \| `"docker\.io/library/python:3\.12-slim"` \|#\1 object | `{"registry":"docker.m.daocloud.io","repository":"library/python","tag":"3.12-slim"}` |#' "$file"
+  sedi 's/defaults; affinity, podSecurityContext, and imagePullSecrets replace them as whole values./defaults; image, affinity, podSecurityContext, and imagePullSecrets replace them as whole values./' "$file"
+done
 
 OPERATOR_DEPLOYMENT_TEMPLATE="charts/dynamo-platform/charts/dynamo-operator/templates/deployment.yaml"
 sedi 's#image: {{ .Values.controllerManager.manager.image.repository }}:#image: {{ .Values.controllerManager.manager.image.registry }}/{{ .Values.controllerManager.manager.image.repository }}:#' "${OPERATOR_DEPLOYMENT_TEMPLATE}"

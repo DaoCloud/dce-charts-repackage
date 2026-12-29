@@ -245,7 +245,7 @@
                                     "type": "boolean"
                                 },
                                 "image": {
-                                    "type": "string"
+                                    "$ref": "#/definitions/preflightImage"
                                 },
                                 "imagePullSecrets": {
                                     "type": "array"
@@ -348,7 +348,7 @@
                                                             "type": "object"
                                                         },
                                                         "image": {
-                                                            "type": "string"
+                                                            "$ref": "#/definitions/preflightImage"
                                                         },
                                                         "imagePullSecrets": {
                                                             "type": "array"
@@ -381,7 +381,7 @@
                                             "type": "object"
                                         },
                                         "image": {
-                                            "type": "string"
+                                            "$ref": "#/definitions/preflightImage"
                                         },
                                         "imagePullSecrets": {
                                             "type": "array"
@@ -1366,6 +1366,37 @@
                     }
                 }
             }
+        }
+    },
+    "definitions": {
+        "preflightImage": {
+            "oneOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "required": [
+                        "registry",
+                        "repository",
+                        "tag"
+                    ],
+                    "properties": {
+                        "registry": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "repository": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "tag": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    }
+                }
+            ]
         }
     }
 }
