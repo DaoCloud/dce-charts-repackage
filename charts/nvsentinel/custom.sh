@@ -247,6 +247,15 @@ if [ -f "$LABELER_VALUES" ] && yq -e '.assumeDriverInstalled != null' "$LABELER_
   ' values.yaml
 fi
 
+JANITOR_VALUES=charts/nvsentinel/charts/janitor/values.yaml
+if [ -f "$JANITOR_VALUES" ] && yq -e '.config.controllers.gpuReset.resetJob.hostDriverRootPath != null' "$JANITOR_VALUES" >/dev/null 2>&1; then
+  yq -i '
+    .nvsentinel.janitor.config.controllers.gpuReset.resetJob.hostDriverRootPath = "/" |
+    (.nvsentinel.janitor.config.controllers.gpuReset.resetJob.hostDriverRootPath | key) head_comment =
+      "Host path mounted into the GPU reset Job at driverRoot. Set to \"/\" for\nhost-installed NVIDIA drivers (matching labeler.assumeDriverInstalled=true).\nChange back to \"/run/nvidia/driver\" when the GPU Operator driver container\ninstalls the driver."
+  ' values.yaml
+fi
+
 if [ -n "$PSMDB_VALUES" ]; then
   # Upstream runs three members with a required hostname anti-affinity, which
   # leaves members Pending on clusters with fewer than three nodes.

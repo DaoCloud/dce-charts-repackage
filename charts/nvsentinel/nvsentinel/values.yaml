@@ -737,6 +737,22 @@ nvsentinel:
     image:
       repository: ghcr.m.daocloud.io/nvidia/nvsentinel/labeler
       tag: v1.31.0
+  janitor:
+    config:
+      controllers:
+        gpuReset:
+          resetJob:
+            # Host path mounted into the GPU reset Job at driverRoot. Set to "/" for
+            # host-installed NVIDIA drivers (matching labeler.assumeDriverInstalled=true).
+            # Change back to "/run/nvidia/driver" when the GPU Operator driver container
+            # installs the driver.
+            hostDriverRootPath: /
+            image:
+              repository: ghcr.m.daocloud.io/nvidia/nvsentinel/gpu-reset
+              tag: v1.31.0
+    image:
+      repository: ghcr.m.daocloud.io/nvidia/nvsentinel/janitor
+      tag: v1.31.0
   mongodb-store:
     psmdb-db:
       unsafeFlags:
@@ -811,17 +827,6 @@ nvsentinel:
       image:
         repository: quay.m.daocloud.io/martinhelmich/prometheus-nginxlog-exporter
         tag: v1.10.0
-  janitor:
-    config:
-      controllers:
-        gpuReset:
-          resetJob:
-            image:
-              repository: ghcr.m.daocloud.io/nvidia/nvsentinel/gpu-reset
-              tag: v1.31.0
-    image:
-      repository: ghcr.m.daocloud.io/nvidia/nvsentinel/janitor
-      tag: v1.31.0
   kubernetes-object-monitor:
     image:
       repository: ghcr.m.daocloud.io/nvidia/nvsentinel/kubernetes-object-monitor

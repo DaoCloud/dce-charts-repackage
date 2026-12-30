@@ -24,7 +24,7 @@ NVSentinel 是 NVIDIA 开源的 Kubernetes 原生 GPU 集群健康检测与自�
 | **IB / RoCE 网卡** | 可选 | 仅开启 `nicHealthMonitor` 时需要节点具备 InfiniBand / RoCE 硬件环境 |
 
 > **宿主机驱动 vs GPU Operator 驱动容器**：
-> 本 Chart 默认设置 `nvsentinel.labeler.assumeDriverInstalled: true`（适配 DCE 宿主机直接安装 NVIDIA 驱动的场景）。如果你的集群是通过 **GPU Operator 驱动容器**安装驱动，请在 YAML 中将其改为 `false`。
+> 本 Chart 默认设置 `nvsentinel.labeler.assumeDriverInstalled: true` 及 `nvsentinel.janitor.config.controllers.gpuReset.resetJob.hostDriverRootPath: "/"`（适配 DCE 宿主机直接安装 NVIDIA 驱动的场景）。如果你的集群是通过 **GPU Operator 驱动容器**安装驱动，请在 YAML 中将前者改为 `false`，后者改回 `"/run/nvidia/driver"`。
 
 ---
 
@@ -105,6 +105,8 @@ NVSentinel 是 NVIDIA 开源的 Kubernetes 原生 GPU 集群健康检测与自�
 | Values 路径 | 默认值 | 使用场景 |
 |---|---|---|
 | `nvsentinel.labeler.assumeDriverInstalled` | `true` | 宿主机装驱动保持 `true`；使用 GPU Operator 驱动容器时改为 `false` |
+| `nvsentinel.janitor.config.controllers.gpuReset.resetJob.hostDriverRootPath` | `"/"` | 单卡 GPU 重置的宿主机驱动根路径；宿主机装驱动保持 `"/"`，GPU Operator 驱动容器改为 `"/run/nvidia/driver"` |
+| `nvsentinel.janitor.config.controllers.gpuReset.resetJob.runtimeClassName` | `"nvidia"` | 启用 `global.gpuDraEnabled: true`（DRA 模式）或节点无 `nvidia` RuntimeClass 时需设为 `""` |
 | `nvsentinel.mongodb-store.psmdb-db.replsets.rs0.size` | `1` | 生产高可用建议改为 `3`（需 ≥3 节点，同步可设 `unsafeFlags.replsetSize: false`） |
 | `nvsentinel.mongodb-store.psmdb-db.replsets.rs0.volumeSpec.pvc.storageClassName` | 集群默认 SC | 指定 MongoDB 使用的 StorageClass |
 | `nvsentinel.global.dcgm.mode` / `service.endpoint` | `operator-service` | 自定义 DCGM 接入方式（`operator-service` / `external-hostengine` / `embedded-mode`） |
