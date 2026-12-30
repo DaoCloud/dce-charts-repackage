@@ -257,6 +257,88 @@ def main() -> None:
     mode = {{ ternary $defaultMode .mode $applyDefaultMode | quote }}""",
     )
 
+    # 8. Bundled gpu-health-recorder subchart: isolate object names and selectors
+    #    from the parent nvsentinel release, auto-select mongodb-config vs
+    #    <release>-datastore-config, and inherit global imagePullSecrets/scheduling.
+    rec_tpl = root / "charts/gpu-health-recorder/templates"
+    if not rec_tpl.is_dir():
+        raise RuntimeError(f"missing bundled gpu-health-recorder templates: {rec_tpl}")
+
+    replace_exact(
+        rec_tpl / "serviceaccount.yaml",
+        "  name: {{ .Release.Name }}",
+        "  name: {{ .Chart.Name }}",
+    )
+    replace_exact(
+        rec_tpl / "rbac.yaml",
+        "name: {{ .Release.Name }}",
+        "name: {{ .Chart.Name }}",
+        count=8,
+    )
+    replace_exact(
+        rec_tpl / "service.yaml",
+        "  name: {{ .Release.Name }}",
+        "  name: {{ .Chart.Name }}",
+    )
+    replace_exact(
+        rec_tpl / "service.yaml",
+        """  selector:
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}""",
+        """  selector:
+    app.kubernetes.io/name: {{ .Chart.Name | quote }}
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}""",
+    )
+    rec_deploy = rec_tpl / "deployment.yaml"
+    replace_exact(
+        rec_deploy,
+        "  name: {{ .Release.Name }}",
+        "  name: {{ .Chart.Name }}",
+    )
+    replace_exact(
+        rec_deploy,
+        """  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}""",
+        """  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Chart.Name | quote }}
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}""",
+    )
+    replace_exact(
+        rec_deploy,
+        """  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}""",
+        """  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Chart.Name | quote }}
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}""",
+    )
+    replace_exact(
+        rec_deploy,
+        "      serviceAccountName: {{ .Release.Name }}",
+        """      serviceAccountName: {{ .Chart.Name }}
+      {{- with ((.Values.global | default dict).imagePullSecrets) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with ((.Values.global | default dict).systemNodeSelector) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with ((.Values.global | default dict).systemNodeTolerations) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}""",
+    )
+    replace_exact(
+        rec_deploy,
+        '                name: {{ required "nvsentinel.datastoreConfigMap required" .Values.nvsentinel.datastoreConfigMap | quote }}',
+        '                name: {{ .Values.nvsentinel.datastoreConfigMap | default (ternary (printf "%s-datastore-config" .Release.Name) "mongodb-config" (not (empty ((.Values.global | default dict).datastore)))) | quote }}',
+    )
+
 
 if __name__ == "__main__":
     main()

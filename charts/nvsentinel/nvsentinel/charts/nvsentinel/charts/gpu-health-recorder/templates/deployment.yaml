@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Chart.Name }}
+spec:
+  # One writer: the recorder that computes records is also the one that serves them.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Chart.Name | quote }}
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Chart.Name | quote }}
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      serviceAccountName: {{ .Chart.Name }}
+      {{- with ((.Values.global | default dict).imagePullSecrets) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with ((.Values.global | default dict).systemNodeSelector) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with ((.Values.global | default dict).systemNodeTolerations) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: gpu-health-recorder
+          image: {{ printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --listen=:9443
+            {{- if .Values.tls.secretName }}
+            - --tls-cert=/tls/server/gpu-health-recorder.crt
+            - --tls-key=/tls/server/gpu-health-recorder.key
+            - --tls-client-ca=/tls/server/client-ca.pem
+            - --tls-allowed-client-uri={{ required "tls.allowedClientURI required" .Values.tls.allowedClientURI }}
+            {{- end }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef: {fieldPath: metadata.namespace}
+            - name: RECORDER_VERSION
+              value: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+            - name: MONGODB_CLIENT_CERT_MOUNT_PATH
+              value: /etc/ssl/client-certs
+          envFrom:
+            - configMapRef:
+                name: {{ .Values.nvsentinel.datastoreConfigMap | default (ternary (printf "%s-datastore-config" .Release.Name) "mongodb-config" (not (empty ((.Values.global | default dict).datastore)))) | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          ports:
+            - {name: grpc, containerPort: 9443}
+          readinessProbe:
+            tcpSocket: {port: grpc}
+          livenessProbe:
+            tcpSocket: {port: grpc}
+          volumeMounts:
+            - {name: event-store-cert, mountPath: /etc/ssl/client-certs, readOnly: true}
+            {{- if .Values.tls.secretName }}
+            - {name: tls, mountPath: /tls/server, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: event-store-cert
+          secret:
+            secretName: {{ required "nvsentinel.clientCertSecret required" .Values.nvsentinel.clientCertSecret | quote }}
+            defaultMode: 0440
+        {{- if .Values.tls.secretName }}
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.secretName | quote }}
+            defaultMode: 0440
+        {{- end }}
