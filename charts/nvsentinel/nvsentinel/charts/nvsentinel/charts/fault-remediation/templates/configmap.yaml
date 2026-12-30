@@ -32,8 +32,9 @@ data:
     [template]
     mountPath = "/etc/config"
     
+    {{- $scope := include "nvsentinel.repackage.actionScope" . }}
     {{- $remediationMode := include "nvsentinel.repackage.remediationMode" . }}
-    {{- $useGpuReset := eq $remediationMode "single-gpu" }}
+    {{- $useGpuReset := and (ne $scope "") (eq $remediationMode "single-gpu") }}
     # Multi-template remediation configuration
     {{- range $actionName, $rawConfig := .Values.maintenance.actions }}
     {{- $config := $rawConfig }}

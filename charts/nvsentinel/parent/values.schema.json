@@ -13,15 +13,16 @@
           "properties": {
             "actionScope": {
               "title": "Automation Scope",
-              "description": "How far NVSentinel automates GPU fault handling. Lowering scope will not auto-uncordon nodes already under remediation.",
+              "description": "How far NVSentinel automates GPU fault handling. Leave empty to fall back to upstream component switches. Lowering scope will not auto-uncordon nodes already under remediation.",
               "type": "string",
               "default": "detect-only",
-              "enum": ["detect-only", "quarantine", "drain", "remediate"],
+              "enum": ["detect-only", "quarantine", "drain", "remediate", ""],
               "enumNames": [
                 "Detect & Alert Only",
                 "Detect + Quarantine",
                 "Detect + Quarantine + Drain",
-                "Full Automation (Remediation)"
+                "Full Automation (Remediation)",
+                "Custom (Upstream Switches)"
               ],
               "ui:widget": "RadioWidget"
             },
@@ -147,12 +148,14 @@
                 "enum": [
                   "SysLogsXIDError",
                   "SysLogsSXIDError",
-                  "SysLogsGPUFallenOff"
+                  "SysLogsGPUFallenOff",
+                  "SysLogsNICDriverError"
                 ],
                 "enumNames": [
                   "XID Errors",
                   "SXID Errors",
-                  "GPU Fallen Off Bus"
+                  "GPU Fallen Off Bus",
+                  "NIC Driver Errors"
                 ]
               }
             }
