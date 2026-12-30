@@ -252,3 +252,29 @@ e2e 流程:
     helm repo add daocloud https://daocloud.github.io/dce-charts-repackage/
     helm pull daocloud/${PROJECT}
 
+
+### 从 ChartMuseum 和 OCI 拉取同一版本
+
+启用 Daocloud 发布时，CI 将 `helm package` 生成的同一个 `.tgz` 分别传给 `helm cm-push` 和 `helm push`。
+`charts/<项目>/config` 中的 `DAOCLOUD_REPO_PROJECT` 决定仓库路径：
+
+- ChartMuseum：`https://release.daocloud.io/chartrepo/<DAOCLOUD_REPO_PROJECT>`
+- OCI：`oci://release.daocloud.io/<DAOCLOUD_REPO_PROJECT>/charts/<chart 名称>`
+
+默认使用 GitHub Secrets `DAOCLOUD_HARBOR_USER` 和 `DAOCLOUD_HARBOR_PASSWORD` 登录两个仓库。
+如果使用独立的 OCI 仓库，请配置仓库变量 `DAOCLOUD_OCI_REGISTRY`（主机名，可带端口，不含协议和路径），
+并设置独立的 Secrets `DAOCLOUD_OCI_USER` 和 `DAOCLOUD_OCI_PASSWORD`。目标项目需已创建并允许该账号推送。
+
+以 `community` 项目中的 `kube-node-tuning` 为例，发布后可用 Helm 3.8+ 拉取并比较两个包。
+私有仓库请先执行 `helm registry login release.daocloud.io`，并为 ChartMuseum 配置访问凭据。
+
+```bash
+mkdir -p cm oci
+helm pull kube-node-tuning --repo https://release.daocloud.io/chartrepo/community --version 0.3.1 -d cm
+helm pull oci://release.daocloud.io/community/charts/kube-node-tuning --version 0.3.1 -d oci
+sha256sum cm/kube-node-tuning-0.3.1.tgz oci/kube-node-tuning-0.3.1.tgz
+cmp cm/kube-node-tuning-0.3.1.tgz oci/kube-node-tuning-0.3.1.tgz
+```
+
+`cm-push` v0.11.1 会重新打包已有的 `.tgz`，即使 Chart 内容相同，两个下载包的 SHA-256 也可能不同。
+两个仓库的发布结果会分别显示在 Actions 运行摘要中，任一失败都会导致发布任务失败。
