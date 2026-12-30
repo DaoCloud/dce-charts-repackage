@@ -7,7 +7,7 @@ NVSentinel 是 NVIDIA 开源的 Kubernetes 原生 GPU 集群健康检测与自�
 - **四档渐进式处置模型**：通过 `nvsentinel.global.actionScope` 一键控制启用范围，默认保守开启「仅检测告警（`detect-only`）」。
 - **Kpanda 图形表单精简 Schema**：[values.schema.json](./values.schema.json) 暴露 22 个核心业务配置项并支持条件显隐联动；底层基础配置保留在 `values.yaml` 中供 YAML 视图调整。
 - **渲染期防错拦截**：在 Helm 模板阶段提前拦截会导致 Pod CrashLoop 或误杀业务的跨字段配置冲突。
-- **DCE 开箱即用与离线支持**：内置 `gpu-health-recorder`（`0.1.0-rc.2`，默认启用），默认适配宿主机 NVIDIA 驱动、Percona MongoDB 单副本、通用裸金属重启提供器，并内置 `.relok8s-images.yaml`（46 条镜像规则）与 `*.m.daocloud.io` 镜像代理。
+- **DCE 开箱即用与离线支持**：内置 `gpu-health-recorder`（`0.1.0-rc.3`，默认启用，自动继承内置/外部 MongoDB 连接与证书配置），默认适配宿主机 NVIDIA 驱动、Percona MongoDB 单副本、通用裸金属重启提供器，并内置 `.relok8s-images.yaml`（46 条镜像规则）与 `*.m.daocloud.io` 镜像代理。
 
 ---
 

@@ -26,7 +26,7 @@ export VERSION
 export CUSTOM_VERSION="${CUSTOM_VERSION:-$VERSION}"
 export GPU_HEALTH_RECORDER_REPO="${GPU_HEALTH_RECORDER_REPO:-oci://release.daocloud.io/nvsentinel/charts}"
 export GPU_HEALTH_RECORDER_CHART="${GPU_HEALTH_RECORDER_CHART:-gpu-health-recorder}"
-export GPU_HEALTH_RECORDER_VERSION="${GPU_HEALTH_RECORDER_VERSION:-0.1.0-rc.2}"
+export GPU_HEALTH_RECORDER_VERSION="${GPU_HEALTH_RECORDER_VERSION:-0.1.0-rc.3}"
 
 # Rewrite both registry-qualified repositories and separate registry/repository
 # image settings. Upstream leaves several component tags empty so they fall back
@@ -182,10 +182,14 @@ helm pull "${GPU_HEALTH_RECORDER_REPO}/${GPU_HEALTH_RECORDER_CHART}" \
   --version "${GPU_HEALTH_RECORDER_VERSION}" \
   --untar --untardir charts/nvsentinel/charts
 
-# Auto-derive datastore ConfigMap (mongodb-config vs <release>-datastore-config)
-# unless overridden explicitly by the user.
-yq -i '.nvsentinel.datastoreConfigMap = ""' \
-  "charts/nvsentinel/charts/${GPU_HEALTH_RECORDER_CHART}/values.yaml"
+# Auto-derive datastore ConfigMap, credentials Secret, and TLS certificate
+# settings from nvsentinel.global.datastore (or in-cluster MongoDB defaults)
+# unless overridden explicitly under nvsentinel.gpu-health-recorder.nvsentinel.
+yq -i '
+  .nvsentinel.datastoreConfigMap = "" |
+  .nvsentinel.clientCertSecret = "" |
+  .nvsentinel.certKeys = {}
+' "charts/nvsentinel/charts/${GPU_HEALTH_RECORDER_CHART}/values.yaml"
 
 # Wire the DCE progressive automation model (global.actionScope,
 # global.remediationMode, global.postRemediationValidation) into the subchart.
