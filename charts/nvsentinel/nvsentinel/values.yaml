@@ -352,6 +352,8 @@ nvsentinel:
       enabled: false
     nicHealthMonitor:
       enabled: false
+    gpuHealthRecorder:
+      enabled: true
     actionScope: detect-only
     remediationMode: single-gpu
     postRemediationValidation:
@@ -808,6 +810,10 @@ nvsentinel:
     image:
       repository: ghcr.m.daocloud.io/nvidia/nvsentinel/event-exporter
       tag: v1.31.0
+  gpu-health-recorder:
+    image:
+      repository: release.daocloud.io/nvsentinel/gpu-health-recorder
+      tag: v0.1.0-rc.2
   health-events-analyzer:
     image:
       repository: ghcr.m.daocloud.io/nvidia/nvsentinel/health-events-analyzer

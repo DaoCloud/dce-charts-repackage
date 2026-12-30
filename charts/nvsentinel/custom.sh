@@ -24,6 +24,9 @@ command -v python3 >/dev/null || {
 
 export VERSION
 export CUSTOM_VERSION="${CUSTOM_VERSION:-$VERSION}"
+export GPU_HEALTH_RECORDER_REPO="${GPU_HEALTH_RECORDER_REPO:-oci://release.daocloud.io/nvsentinel/charts}"
+export GPU_HEALTH_RECORDER_CHART="${GPU_HEALTH_RECORDER_CHART:-gpu-health-recorder}"
+export GPU_HEALTH_RECORDER_VERSION="${GPU_HEALTH_RECORDER_VERSION:-0.1.0-rc.2}"
 
 # Rewrite both registry-qualified repositories and separate registry/repository
 # image settings. Upstream leaves several component tags empty so they fall back
@@ -172,12 +175,24 @@ while IFS= read -r -d '' template_file; do
   ' "$template_file"
 done < <(find . -path '*/templates/*' -type f \( -name '*.yaml' -o -name '*.yml' -o -name '*.tpl' \) -print0)
 
+# Bundle the DaoCloud gpu-health-recorder RC chart inside the nvsentinel
+# subchart so a single release installs both NVSentinel and the gRPC recorder.
+rm -rf "charts/nvsentinel/charts/${GPU_HEALTH_RECORDER_CHART}"
+helm pull "${GPU_HEALTH_RECORDER_REPO}/${GPU_HEALTH_RECORDER_CHART}" \
+  --version "${GPU_HEALTH_RECORDER_VERSION}" \
+  --untar --untardir charts/nvsentinel/charts
+
+# Auto-derive datastore ConfigMap (mongodb-config vs <release>-datastore-config)
+# unless overridden explicitly by the user.
+yq -i '.nvsentinel.datastoreConfigMap = ""' \
+  "charts/nvsentinel/charts/${GPU_HEALTH_RECORDER_CHART}/values.yaml"
+
 # Wire the DCE progressive automation model (global.actionScope,
 # global.remediationMode, global.postRemediationValidation) into the subchart.
 # Remove Chart.yaml condition gates on the 6 scope-managed subcharts so their
 # templates can be controlled dynamically by global.actionScope while keeping
 # full fallback compatibility when global.actionScope is empty.
-yq -i '
+GPU_HEALTH_RECORDER_VERSION="$GPU_HEALTH_RECORDER_VERSION" yq -i '
   (.dependencies[] | select(
     .name == "fault-quarantine" or
     .name == "node-drainer" or
@@ -185,7 +200,13 @@ yq -i '
     .name == "janitor" or
     .name == "janitor-provider" or
     .name == "lifecycle-manager"
-  )) |= del(.condition)
+  )) |= del(.condition) |
+  .dependencies += [{
+    "condition": "global.gpuHealthRecorder.enabled",
+    "name": "gpu-health-recorder",
+    "repository": "",
+    "version": strenv(GPU_HEALTH_RECORDER_VERSION)
+  }]
 ' charts/nvsentinel/Chart.yaml
 
 cp "${SCRIPT_DIR}/patches/templates/_repackage_helpers.tpl" charts/nvsentinel/templates/
@@ -196,6 +217,7 @@ python3 "${SCRIPT_DIR}/patches/apply_repackage_patches.py" charts/nvsentinel
 # chart-override-check and direct subchart overrides stay consistent.
 yq -i '
   .global.mongodbStore.enabled = true |
+  .global.gpuHealthRecorder.enabled = true |
   .global.actionScope = "detect-only" |
   .global.remediationMode = "single-gpu" |
   .global.postRemediationValidation.enabled = false
@@ -218,6 +240,7 @@ yq -i '
 # MongoDB, and generic reboot provider).
 yq -i '
   .nvsentinel.global.mongodbStore.enabled = true |
+  .nvsentinel.global.gpuHealthRecorder.enabled = true |
   .nvsentinel.global.actionScope = "detect-only" |
   .nvsentinel.global.remediationMode = "single-gpu" |
   .nvsentinel.global.postRemediationValidation.enabled = false |
