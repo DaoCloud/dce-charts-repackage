@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.faultQuarantineEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -37,3 +38,14 @@ rules:
   - get
   - update
   - create
+{{- $scope := include "nvsentinel.repackage.actionScope" . }}
+{{- $validationEnabled := ternary (eq (include "nvsentinel.repackage.postValidationEnabled" .) "true") (.Values.validation.enabled) (ne $scope "") }}
+{{- if $validationEnabled }}
+- apiGroups:
+  - {{ .Values.validation.apiGroup }}
+  resources:
+  - {{ printf "%ss" (.Values.validation.kind | lower) }}
+  verbs:
+  - create
+{{- end }}
+{{- end }}

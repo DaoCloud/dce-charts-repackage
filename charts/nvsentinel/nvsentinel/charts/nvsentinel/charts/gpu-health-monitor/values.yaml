@@ -15,7 +15,7 @@
 image:
   repository: ghcr.m.daocloud.io/nvidia/nvsentinel/gpu-health-monitor
   pullPolicy: IfNotPresent
-  tag: "v1.22.0"
+  tag: "v1.31.0"
 # DCGM (Data Center GPU Manager) integration configuration
 dcgm:
   # Source mode. Supported values: operator-service, external-hostengine, embedded-mode.
@@ -26,9 +26,10 @@ dcgm:
   mode: operator-service
   # Enable DCGM Kubernetes service for GPU metrics collection
   dcgmK8sServiceEnabled: true
-  # GPU Operator DCGM service used by operator-service mode.
+  # GPU Operator DCGM service used by operator-service mode. Comma-separated hosts
+  # are tried in order; only one exists per cluster (nvidia-dcgm-dra in GPUCluster mode).
   service:
-    endpoint: "nvidia-dcgm.gpu-operator.svc"
+    endpoint: "nvidia-dcgm-dra.gpu-operator.svc,nvidia-dcgm.gpu-operator.svc"
     port: 5555
   # Externally owned hostengine used by external-hostengine mode.
   externalHostengine:
@@ -57,6 +58,30 @@ dcgm:
   # GpuDcgmConnectivityFailure with CONTACT_SUPPORT regardless of this setting.
   # Set to false only after validating embedded-mode detections on your fleet.
   probeStoreOnly: true
+# DCGM connection lifecycle configuration
+dcgmConnectivity:
+  # Optional startup gate for remote DCGM modes. When enabled, an init
+  # container retries until it can connect to DCGM and complete GPU discovery.
+  # Disabled by default to preserve the existing startup behavior.
+  startupGate:
+    # Enables the startup gate. This value must be a YAML boolean.
+    enabled: false
+    # Seconds to wait between failed readiness attempts.
+    retryIntervalSeconds: 5
+    # Maximum seconds allowed for one DCGM connection and discovery attempt.
+    # A timed-out attempt is terminated before the next retry begins.
+    connectTimeoutSeconds: 10
+  # Debounce runtime connectivity transitions after the monitor has started.
+  # Defaults preserve the existing fail-once, recover-once behavior.
+  runtimeDebounce:
+    # Example: failureThreshold: 4 and successThreshold: 2 publishes failure
+    # after four failed cycles and recovery after two successful cycles.
+    # Consecutive failed cycles required to publish an unhealthy event. A remote-mode
+    # probe hang waits for failureThreshold * pollIntervalSeconds of unreachability,
+    # measured across liveness restarts.
+    failureThreshold: 1
+    # Consecutive successful cycles required to clear a published failure.
+    successThreshold: 1
 # DCGM field-level monitoring feature flags
 dcgmFieldsMonitoring:
   # Enable GpuThermalMarginWatch (DCGM field 153 / GPU T.Limit margin monitoring)
@@ -64,6 +89,11 @@ dcgmFieldsMonitoring:
   # Dry-run for GpuThermalMarginWatch. When true, this check's
   # events are emitted with processingStrategy=STORE_ONLY
   gpuTempLimitStoreOnly: true
+  # Consecutive polls with the margin below the slowdown T.Limit before the GPU is
+  # failed. The margin is sampled once per poll and swings by tens of degrees within
+  # seconds under load, so one sample past the threshold is usually a transient.
+  # 1 fails on first observation.
+  gpuTempLimitMinConsecutivePolls: 3
   # Enable GpuPowerBrakeWatch: fails a GPU whose clocks-event-reasons mask has the
   # HW power brake bit (0x80) set, i.e. the power delivery path is forcing clocks
   # down. DCGM's POWER health watch does not report this; its dominant code
@@ -79,17 +109,24 @@ dcgmFieldsMonitoring:
   gpuPowerBrakeMinConsecutivePolls: 3
 # DCGM health check incident suppression
 dcgmHealthCheck:
-  # DCGM error codes to drop before they become health events. The default is
-  # the throttling the POWER and THERMAL watches report: it maps to NONE in
-  # dcgmerrorsmapping.csv and tracks load rather than a fault. Each code is
+  # Enable DCGM IMEX health monitoring. Off by default because DRA can remove
+  # IMEX when idle; the monitor filters IMEX incidents from older hostengines.
+  imexMonitoringEnabled: false
+  # DCGM error codes to drop before they become health events. Throttling from
+  # the POWER and THERMAL watches maps to NONE in
+  # dcgmerrorsmapping.csv and tracks load rather than a fault. Each throttle code is
   # listed twice because DCGM_FR_CLOCK_THROTTLE_* is a deprecated alias of
   # DCGM_FR_CLOCKS_EVENT_* with the same number and either name can be
-  # reported. Set to [] to report throttling too.
+  # reported. DCGM 4.7.0 removed the NVLink BER checks
+  # (DCGM_FR_NVLINK_*_BER_THRESHOLD) because they failed healthy GPUs; only
+  # older hostengines still report them. Set to [] to report all codes.
   suppressedErrorCodes:
     - DCGM_FR_CLOCK_THROTTLE_POWER
     - DCGM_FR_CLOCKS_EVENT_POWER
     - DCGM_FR_CLOCK_THROTTLE_THERMAL
     - DCGM_FR_CLOCKS_EVENT_THERMAL
+    - DCGM_FR_NVLINK_EFFECTIVE_BER_THRESHOLD
+    - DCGM_FR_NVLINK_SYMBOL_BER_THRESHOLD
   # Consecutive GpuDcgmConnectivityFailure cycles after which the recommended
   # action escalates from CONTACT_SUPPORT to RESTART_BM. Enable only when the
   # endpoint is node-local and repeated unreachability is known to represent a
@@ -160,3 +197,17 @@ processingStrategy: EXECUTE_REMEDIATION
 # present at boot. GPUs with no NVLink silicon (L40, A40) are always
 # suppressed regardless of this value.
 suppressNvlinkDownOnUnbridgedPcie: "False"
+# DaemonSet rolling update strategy. Shared by the dcgm-3.x and dcgm-4.x DaemonSets;
+# both are generated from this chart and only one is scheduled per node's DCGM major.
+# type: RollingUpdate or OnDelete. rollingUpdate is only rendered for RollingUpdate.
+# maxUnavailable counts pods stranded on unreachable nodes as well, so a cluster with
+# many nodes down for service may need it raised or the rollout cannot start.
+# Example, absolute count instead of a percentage:
+#   updateStrategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 34}}
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 5%
+# Where health events go: socket (the node-local platform connector, default) or
+# deployment (the deployment platform connector; needs platformConnector.deployment.enabled).
+publishTo: socket

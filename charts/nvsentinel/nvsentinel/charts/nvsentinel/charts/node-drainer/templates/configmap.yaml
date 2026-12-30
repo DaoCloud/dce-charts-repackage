@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.nodeDrainerEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -11,6 +12,24 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+{{- if and .Values.userNamespaces .Values.podDrainPolicies }}
+{{- fail "userNamespaces and podDrainPolicies are mutually exclusive; set userNamespaces: [] when using podDrainPolicies" }}
+{{- end }}
+{{- $hasUserNs := gt (len (.Values.userNamespaces | default list)) 0 }}
+{{- $hasPodPolicies := gt (len (.Values.podDrainPolicies | default list)) 0 }}
+{{- $customDrain := .Values.customDrain | default dict }}
+{{- $fullClusterCustomDrain := and $customDrain.enabled (not $customDrain.nodeSelector) }}
+{{- if and (not $hasUserNs) (not $hasPodPolicies) (not $fullClusterCustomDrain) }}
+{{- fail "node-drainer requires at least one drain strategy: configure non-empty userNamespaces, podDrainPolicies, or cluster-wide customDrain (customDrain.enabled=true with empty customDrain.nodeSelector)" }}
+{{- end }}
+{{- $defaultMode := .Values.defaultDrainMode | default "" }}
+{{- $isSingleWildcard := and (eq (len (.Values.userNamespaces | default list)) 1) (eq (index .Values.userNamespaces 0).name "*") }}
+{{- if and $isSingleWildcard $defaultMode }}
+  {{- $nsMode := (index .Values.userNamespaces 0).mode }}
+  {{- if and (ne $nsMode "AllowCompletion") (ne $nsMode $defaultMode) }}
+    {{- fail (printf "Conflicting drain modes: node-drainer.userNamespaces[0] (name=\"*\") sets mode=%q while node-drainer.defaultDrainMode is %q. Set node-drainer.defaultDrainMode=%q to match (or configure node-drainer.defaultDrainMode directly instead of overriding the single \"*\" userNamespaces entry)." $nsMode $defaultMode $nsMode) }}
+  {{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -26,18 +45,36 @@ data:
     deleteAfterTimeoutMinutes = {{ .Values.deleteAfterTimeoutMinutes }}
     notReadyTimeoutMinutes = {{ .Values.notReadyTimeoutMinutes }}
     drainGPUPods = {{ .Values.drainGPUPods }}
-    partialDrainEnabled = {{ .Values.partialDrainEnabled }}
+    {{- $global := .Values.global | default dict }}
+    partialDrainEnabled = {{ include "nvsentinel.repackage.partialDrainEnabled" (dict "global" $global "local" .Values.partialDrainEnabled) }}
     partialDrainEntityMetricEnabled = {{ .Values.partialDrainEntityMetricEnabled | default false }}
     
+    {{- $applyDefaultMode := and $defaultMode $isSingleWildcard }}
     {{- range .Values.userNamespaces }}
     [[userNamespaces]]
     name = {{ .name | quote }}
+    mode = {{ ternary $defaultMode .mode $applyDefaultMode | quote }}
+    {{- end }}
+
+    {{- range .Values.podDrainPolicies }}
+    [[podDrainPolicies]]
+    name = {{ .name | quote }}
+    namespace = {{ .namespace | default "*" | quote }}
+    {{- with .podSelector }}
+    podSelector = {{ . | quote }}
+    {{- end }}
+    {{- with .ownerKinds }}
+    ownerKinds = [{{ range $index, $kind := . }}{{ if $index }}, {{ end }}{{ $kind | quote }}{{ end }}]
+    {{- end }}
     mode = {{ .mode | quote }}
     {{- end }}
 
     {{- if .Values.customDrain.enabled }}
     [customDrain]
       enabled = true
+      {{- with .Values.customDrain.nodeSelector }}
+      nodeSelector = {{ . | quote }}
+      {{- end }}
       templateMountPath = {{ .Values.customDrain.templateMountPath | quote }}
       templateFileName = {{ .Values.customDrain.templateFileName | quote }}
       namespace = {{ .Values.customDrain.namespace | quote }}
@@ -48,3 +85,4 @@ data:
       statusConditionStatus = {{ .Values.customDrain.statusConditionStatus | quote }}
       timeout = {{ .Values.customDrain.timeout | quote }}
     {{- end }}
+{{- end }}

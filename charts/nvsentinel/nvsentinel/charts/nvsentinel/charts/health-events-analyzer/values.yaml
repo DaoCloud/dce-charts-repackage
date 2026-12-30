@@ -16,7 +16,7 @@ replicaCount: 1
 image:
   repository: ghcr.m.daocloud.io/nvidia/nvsentinel/health-events-analyzer
   pullPolicy: IfNotPresent
-  tag: "v1.22.0"
+  tag: "v1.31.0"
 podAnnotations: {}
 resources:
   limits:
@@ -32,6 +32,19 @@ logLevel: info
 # EXECUTE_REMEDIATION: normal behavior; downstream modules may update cluster state.
 # STORE_ONLY: observability-only behavior; event should be persisted/exported but should not modify cluster resources (i.e., no node conditions, no quarantine, no drain, no remediation).
 processingStrategy: EXECUTE_REMEDIATION
+# Number of concurrent workers for event processing partitioned by node (default: 1)
+workers: 1
+# Maximum number of uncheckpointed in-flight events before applying backpressure (default: 1000)
+maxInFlight: 1000
+# Maximum number of rule queries that run at the same time for one event (default: 1).
+# 1 runs the queries one at a time. A higher value shortens event handling but uses more
+# datastore CPU for each event.
+ruleConcurrency: 1
+# Registers rule_matched_entity_total{rule_name, node_name, entity_type, entity_value}.
+# Off by default: entity labels add a series per GPU/GPC/TPC/SM on each node.
+# rule_matched_total already reports that a rule fired without this.
+# GPU UUID is never used as entity_value; PCI or GPU index is exported instead.
+ruleMatchedEntityMetricEnabled: false
 # Enable flags for the rules to be evaluated.
 enableMultipleRemediationsRule: true
 enableRepeatedXIDErrorOnSameGPURule: true
@@ -59,8 +72,15 @@ enableRepeatedNICDegradationRule: true
 clientCertMountPath: /etc/ssl/client-certs
 # Pod priority for this component. Overridden by the matching global when that is set.
 priorityClassName: ""
-config: |-
-  # The node condition for these rules needs to be removed manually because health-events-analyzer does not publish healthy events to clear it.
+# Required permissions for rules with recovery.annotation_key (MongoDB only).
+# Nodes are read-only; recovery results are reported as namespace-scoped Events.
+nodeRecovery:
+  enabled: false
+# Where health events go: socket (the node-local platform connector, default) or
+# deployment (the deployment platform connector; needs platformConnector.deployment.enabled).
+publishTo: socket
+config: |
+  # Default rules do not enable annotation recovery. Without a recovery block, clear conditions manually.
   # Please run the command below to remove the node condition:
   # kubectl get node <NODE_NAME> -o json | jq '.status.conditions |= map(select(.type != "<NAME_OF_APPLIED_RULE>"))' | kubectl replace -f - --subresource=status
   [[rules]]
@@ -109,6 +129,7 @@ config: |-
   description = "Detect occurrence of XID errors (any XID except 31 and 45) on the same GPU 5 times within 24 hours where the burst window is 3 minutes and sticky XIDs window is 3 hours"
   recommended_action = "CONTACT_SUPPORT"
   evaluate_rule = {{ .Values.enableRepeatedXIDErrorOnSameGPURule }}
+  when = "event.checkName == 'SysLogsXIDError' && (size(event.errorCode) == 0 || (event.errorCode[0] != '31' && event.errorCode[0] != '45'))"
   stage = [
     '''
     {
@@ -145,6 +166,12 @@ config: |-
               "$ne": [
                 "this.healthevent.errorcode.0",
                 "31"
+              ]
+            },
+            {
+              "$ne": [
+                "this.healthevent.errorcode.0",
+                "45"
               ]
             }
           ]
@@ -232,13 +259,23 @@ config: |-
       }
     }
     ''',
+    # Only the most recent previous sticky XID can satisfy the 3 hour bound, so a
+    # scalar $max over the same window answers the question without materialising
+    # every previous event. Pushing $$ROOT made this stage quadratic in both data
+    # and work; see issue #1851.
     '''
     {
       "$setWindowFields": {
         "sortBy": {"healthevent.generatedtimestamp.seconds": 1},
         "output": {
-          "allPreviousEvents": {
-            "$push": "$$ROOT",
+          "lastStickyTimestamp": {
+            "$max": {
+              "$cond": {
+                "if": "$isStickyXid",
+                "then": "$healthevent.generatedtimestamp.seconds",
+                "else": null
+              }
+            },
             "window": {"documents": ["unbounded", -1]}
           }
         }
@@ -252,23 +289,10 @@ config: |-
           "$cond": {
             "if": "$isStickyXid",
             "then": {
-              "$anyElementTrue": {
-                "$map": {
-                  "input": "$allPreviousEvents",
-                  "as": "prevEvent",
-                  "in": {
-                    "$and": [
-                      {
-                        "$in": [
-                          {"$arrayElemAt": ["$$prevEvent.healthevent.errorcode", 0]},
-                          ["74", "79", "95", "109", "119"]
-                        ]
-                      },
-                      {"$lte": [{"$subtract": ["$healthevent.generatedtimestamp.seconds", "$$prevEvent.healthevent.generatedtimestamp.seconds"]}, 10800]}
-                    ]
-                  }
-                }
-              }
+              "$and": [
+                {"$ne": ["$lastStickyTimestamp", null]},
+                {"$lte": [{"$subtract": ["$healthevent.generatedtimestamp.seconds", "$lastStickyTimestamp"]}, 10800]}
+              ]
             },
             "else": false
           }
@@ -382,6 +406,7 @@ config: |-
   recommended_action = "RUN_DCGMEUD"
   message = "if DCGM EUD tests pass, run field diagnostics"
   evaluate_rule = {{ .Values.enableRepeatedXID31OnSameGPURule }}
+  when = "size(event.errorCode) > 0 && event.errorCode[0] == '31'"
   stage = [
     '''
     {
@@ -485,13 +510,23 @@ config: |-
       }
     }
     ''',
+    # Only the most recent previous sticky XID can satisfy the 3 hour bound, so a
+    # scalar $max over the same window answers the question without materialising
+    # every previous event. Pushing $$ROOT made this stage quadratic in both data
+    # and work; see issue #1851.
     '''
     {
       "$setWindowFields": {
         "sortBy": {"healthevent.generatedtimestamp.seconds": 1},
         "output": {
-          "allPreviousEvents": {
-            "$push": "$$ROOT",
+          "lastStickyTimestamp": {
+            "$max": {
+              "$cond": {
+                "if": "$isStickyXid",
+                "then": "$healthevent.generatedtimestamp.seconds",
+                "else": null
+              }
+            },
             "window": {"documents": ["unbounded", -1]}
           }
         }
@@ -505,23 +540,10 @@ config: |-
           "$cond": {
             "if": "$isStickyXid",
             "then": {
-              "$anyElementTrue": {
-                "$map": {
-                  "input": "$allPreviousEvents",
-                  "as": "prevEvent",
-                  "in": {
-                    "$and": [
-                      {
-                        "$in": [
-                          {"$arrayElemAt": ["$$prevEvent.healthevent.errorcode", 0]},
-                          ["74", "79", "95", "109", "119"]
-                        ]
-                      },
-                      {"$lte": [{"$subtract": ["$healthevent.generatedtimestamp.seconds", "$$prevEvent.healthevent.generatedtimestamp.seconds"]}, 10800]}
-                    ]
-                  }
-                }
-              }
+              "$and": [
+                {"$ne": ["$lastStickyTimestamp", null]},
+                {"$lte": [{"$subtract": ["$healthevent.generatedtimestamp.seconds", "$lastStickyTimestamp"]}, 10800]}
+              ]
             },
             "else": false
           }
@@ -635,6 +657,7 @@ config: |-
   message = "App passing bad data or using incorrect GPU methods; check error PID to identify source of the problem, if application is known good and problem persists, then contact support"
   recommended_action = "NONE"
   evaluate_rule = {{ .Values.enableRepeatedXID31OnDifferentGPURule }}
+  when = "size(event.errorCode) > 0 && event.errorCode[0] == '31'"
   stage = [
     '''
     {
@@ -734,6 +757,7 @@ config: |-
   message = "if DCGM EUD tests pass, run field diagnostics"
   recommended_action = "RUN_DCGMEUD"
   evaluate_rule = {{ .Values.enableRepeatedXID13OnSameGPCAndTPCRule }}
+  when = "size(event.errorCode) > 0 && event.errorCode[0] == '13'"
   stage = [
     '''
     {
@@ -837,13 +861,23 @@ config: |-
       }
     }
     ''',
+    # Only the most recent previous sticky XID can satisfy the 3 hour bound, so a
+    # scalar $max over the same window answers the question without materialising
+    # every previous event. Pushing $$ROOT made this stage quadratic in both data
+    # and work; see issue #1851.
     '''
     {
       "$setWindowFields": {
         "sortBy": {"healthevent.generatedtimestamp.seconds": 1},
         "output": {
-          "allPreviousEvents": {
-            "$push": "$$ROOT",
+          "lastStickyTimestamp": {
+            "$max": {
+              "$cond": {
+                "if": "$isStickyXid",
+                "then": "$healthevent.generatedtimestamp.seconds",
+                "else": null
+              }
+            },
             "window": {"documents": ["unbounded", -1]}
           }
         }
@@ -857,23 +891,10 @@ config: |-
           "$cond": {
             "if": "$isStickyXid",
             "then": {
-              "$anyElementTrue": {
-                "$map": {
-                  "input": "$allPreviousEvents",
-                  "as": "prevEvent",
-                  "in": {
-                    "$and": [
-                      {
-                        "$in": [
-                          {"$arrayElemAt": ["$$prevEvent.healthevent.errorcode", 0]},
-                          ["74", "79", "95", "109", "119"]
-                        ]
-                      },
-                      {"$lte": [{"$subtract": ["$healthevent.generatedtimestamp.seconds", "$$prevEvent.healthevent.generatedtimestamp.seconds"]}, 10800]}
-                    ]
-                  }
-                }
-              }
+              "$and": [
+                {"$ne": ["$lastStickyTimestamp", null]},
+                {"$lte": [{"$subtract": ["$healthevent.generatedtimestamp.seconds", "$lastStickyTimestamp"]}, 10800]}
+              ]
             },
             "else": false
           }
@@ -1042,6 +1063,7 @@ config: |-
   message = "App passing bad data or using incorrect GPU methods; check error PID to identify source of the problem, if application is known good and problem persists, then contact support"
   recommended_action = "NONE"
   evaluate_rule = {{ .Values.enableRepeatedXID13OnDifferentGPCAndTPCRule }}
+  when = "size(event.errorCode) > 0 && event.errorCode[0] == '13'"
   stage = [
     '''
     {
@@ -1192,6 +1214,7 @@ config: |-
   message = "App passing bad data or using incorrect GPU methods; check error PID to identify source of the problem, if application is known good and problem persists, then contact support"
   recommended_action = "NONE"
   evaluate_rule = {{ .Values.enableXIDErrorSoloNoBurstRule }}
+  when = "size(event.errorCode) > 0 && event.errorCode[0] in ['13', '31']"
   stage = [
     '''
     {
@@ -1295,13 +1318,23 @@ config: |-
       }
     }
     ''',
+    # Only the most recent previous sticky XID can satisfy the 3 hour bound, so a
+    # scalar $max over the same window answers the question without materialising
+    # every previous event. Pushing $$ROOT made this stage quadratic in both data
+    # and work; see issue #1851.
     '''
     {
       "$setWindowFields": {
         "sortBy": {"healthevent.generatedtimestamp.seconds": 1},
         "output": {
-          "allPreviousEvents": {
-            "$push": "$$ROOT",
+          "lastStickyTimestamp": {
+            "$max": {
+              "$cond": {
+                "if": "$isStickyXid",
+                "then": "$healthevent.generatedtimestamp.seconds",
+                "else": null
+              }
+            },
             "window": {"documents": ["unbounded", -1]}
           }
         }
@@ -1315,23 +1348,10 @@ config: |-
           "$cond": {
             "if": "$isStickyXid",
             "then": {
-              "$anyElementTrue": {
-                "$map": {
-                  "input": "$allPreviousEvents",
-                  "as": "prevEvent",
-                  "in": {
-                    "$and": [
-                      {
-                        "$in": [
-                          {"$arrayElemAt": ["$$prevEvent.healthevent.errorcode", 0]},
-                          ["74", "79", "95", "109", "119"]
-                        ]
-                      },
-                      {"$lte": [{"$subtract": ["$healthevent.generatedtimestamp.seconds", "$$prevEvent.healthevent.generatedtimestamp.seconds"]}, 10800]}
-                    ]
-                  }
-                }
-              }
+              "$and": [
+                {"$ne": ["$lastStickyTimestamp", null]},
+                {"$lte": [{"$subtract": ["$healthevent.generatedtimestamp.seconds", "$lastStickyTimestamp"]}, 10800]}
+              ]
             },
             "else": false
           }
@@ -1419,6 +1439,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "one of the bits (1 or 20) is set in register 0, unexpected error please open an NVBug"
     evaluate_rule = {{.Values.enableXID74Reg0SoloNVLinkErrorRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -1462,7 +1483,7 @@ config: |-
               "$map": {
                 "input": {
                   "$filter": {
-                    "input": "$healthevent.entitiesimpacted",
+                    "input": "this.healthevent.entitiesimpacted",
                     "cond": {
                       "$in": ["$$this.entitytype", ["REG0", "REG1", "REG2", "REG3", "REG4", "REG5", "REG6"]]
                     }
@@ -1501,12 +1522,42 @@ config: |-
         }
       }
       ''',
+      # Collapse to one document per GPU before the $lookup below. That
+      # sub-query reads only currentNodeName, which the mandatory first stage
+      # already pins to a single node, and gpuUuid. Every event on the same GPU
+      # therefore asks it the same question, so running it once per event makes
+      # cost grow with the square of the node's event rate. Grouping first caps
+      # the sub-queries at the number of GPUs on the node.
+      '''
+      {
+        "$group": {
+          "_id": {
+            "$arrayElemAt": [
+              {
+                "$map": {
+                  "input": {
+                    "$filter": {
+                      "input": {"$ifNull": ["this.healthevent.entitiesimpacted", []]},
+                      "cond": {"$eq": ["$$this.entitytype", "GPU_UUID"]}
+                    }
+                  },
+                  "in": "$$this.entityvalue"
+                }
+              },
+              0
+            ]
+          },
+          "doc": {"$first": "$$ROOT"}
+        }
+      }
+      ''',
+      # Restore the document shape the $lookup expects.
+      '{"$replaceRoot": {"newRoot": "$doc"}}',
       '''
       {
         "$lookup": {
           "from": "HealthEvents",
           "let": {
-            "currentEventId": "$_id",
             "currentNodeName": "$healthevent.nodename",
             "gpuUuid": {
               "$arrayElemAt": [
@@ -1514,7 +1565,7 @@ config: |-
                   "$map": {
                     "input": {
                       "$filter": {
-                        "input": {"$ifNull": ["$healthevent.entitiesimpacted", []]},
+                        "input": {"$ifNull": ["this.healthevent.entitiesimpacted", []]},
                         "cond": {"$eq": ["$$this.entitytype", "GPU_UUID"]}
                       }
                     },
@@ -1536,7 +1587,6 @@ config: |-
                         {"$subtract": [{"$divide": [{"$toLong": "$$NOW"}, 1000]}, 86400]}
                       ]
                     },
-                    {"$ne": ["$_id", "$$currentEventId"]},
                     {"$eq": ["$healthevent.nodename", "$$currentNodeName"]},
                     {"$ne": [{"$arrayElemAt": ["$healthevent.errorcode", 0]}, "74"]},
                     {
@@ -1598,7 +1648,10 @@ config: |-
           }
         }
       }
-      '''
+      ''',
+      # The reconciler only tests whether the result is non-empty, so stop at
+      # the first match rather than returning every surviving document.
+      '{"$limit": 1}'
     ]
 
     [[rules]]
@@ -1607,6 +1660,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "one of the bits (4 or 5) is set in register 0 and its repeating on same NVLink and GPU, likely a HW issue with ECC/Parity"
     evaluate_rule = {{.Values.enableXID74Reg0ECCParityErrorRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -1779,6 +1833,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "Repeated non-fatal NIC driver kernel-log error of the same type on this node - auto-recovery is failing or hardware is unstable; investigate driver, firmware, cooling, power, or cabling"
     evaluate_rule = {{ .Values.enableRepeatedNICDriverErrorRule }}
+    when = "event.agent == 'syslog-health-monitor' && event.checkName == 'SysLogsNICDriverError' && event.isFatal == false && event.isHealthy == false && size(event.errorCode) > 0 && event.errorCode[0] in ['netdev_watchdog', 'port_module_high_temp', 'pci_power_insufficient', 'module_unplugged', 'mlx5_tx_timeout_detected', 'mlx5_rx_timeout_detected']"
     stage = [
       '''
       {
@@ -1849,6 +1904,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "Repeated non-fatal NIC port degradation on the same port - counter has cleared and re-tripped, or multiple non-fatal counters are degrading; investigate physical layer, cable, optics, or adapter"
     evaluate_rule = {{ .Values.enableRepeatedNICDegradationRule }}
+    when = "event.agent == 'nic-health-monitor' && event.isFatal == false && event.isHealthy == false && event.checkName in ['InfiniBandDegradationCheck', 'EthernetDegradationCheck']"
     stage = [
       '''
       {
@@ -2004,6 +2060,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "one of the bits (8, 9, 12, 16, 17, 24 or 28) is set in register 0 and its repeating on same GPU, could be a hardware issue, request to check link mechanical connections and run field diagnosis if issue persists"
     evaluate_rule = {{.Values.enableRepeatedXID74Reg0HardwareIssueRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -2142,6 +2199,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "one of the bits (21 or 22) is set in register 0, could be a marginal SI (signal integrity) issue, request to check link mechanical connections and run field diagnosis if issue persists"
     evaluate_rule = {{.Values.enableXID74Reg0SignalIntegrityErrorRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -2185,7 +2243,7 @@ config: |-
               "$map": {
                 "input": {
                   "$filter": {
-                    "input": "$healthevent.entitiesimpacted",
+                    "input": "this.healthevent.entitiesimpacted",
                     "cond": {
                       "$in": ["$$this.entitytype", ["REG0", "REG1", "REG2", "REG3", "REG4", "REG5", "REG6"]]
                     }
@@ -2224,12 +2282,42 @@ config: |-
         }
       }
       ''',
+      # Collapse to one document per GPU before the $lookup below. That
+      # sub-query reads only currentNodeName, which the mandatory first stage
+      # already pins to a single node, and gpuUuid. Every event on the same GPU
+      # therefore asks it the same question, so running it once per event makes
+      # cost grow with the square of the node's event rate. Grouping first caps
+      # the sub-queries at the number of GPUs on the node.
+      '''
+      {
+        "$group": {
+          "_id": {
+            "$arrayElemAt": [
+              {
+                "$map": {
+                  "input": {
+                    "$filter": {
+                      "input": {"$ifNull": ["this.healthevent.entitiesimpacted", []]},
+                      "cond": {"$eq": ["$$this.entitytype", "GPU_UUID"]}
+                    }
+                  },
+                  "in": "$$this.entityvalue"
+                }
+              },
+              0
+            ]
+          },
+          "doc": {"$first": "$$ROOT"}
+        }
+      }
+      ''',
+      # Restore the document shape the $lookup expects.
+      '{"$replaceRoot": {"newRoot": "$doc"}}',
       '''
       {
         "$lookup": {
           "from": "HealthEvents",
           "let": {
-            "currentEventId": "$_id",
             "currentNodeName": "$healthevent.nodename",
             "gpuUuid": {
               "$arrayElemAt": [
@@ -2237,7 +2325,7 @@ config: |-
                   "$map": {
                     "input": {
                       "$filter": {
-                        "input": {"$ifNull": ["$healthevent.entitiesimpacted", []]},
+                        "input": {"$ifNull": ["this.healthevent.entitiesimpacted", []]},
                         "cond": {"$eq": ["$$this.entitytype", "GPU_UUID"]}
                       }
                     },
@@ -2259,7 +2347,6 @@ config: |-
                         {"$subtract": [{"$divide": [{"$toLong": "$$NOW"}, 1000]}, 86400]}
                       ]
                     },
-                    {"$ne": ["$_id", "$$currentEventId"]},
                     {"$eq": ["$healthevent.nodename", "$$currentNodeName"]},
                     {"$ne": [{"$arrayElemAt": ["$healthevent.errorcode", 0]}, "74"]},
                     {
@@ -2321,7 +2408,10 @@ config: |-
           }
         }
       }
-      '''
+      ''',
+      # The reconciler only tests whether the result is non-empty, so stop at
+      # the first match rather than returning every surviving document.
+      '{"$limit": 1}'
     ]
 
     [[rules]]
@@ -2330,6 +2420,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "one of the bits (27 or 29) is set in register 0 and its repeating on same GPU, unexpected error please open NVBug"
     evaluate_rule = {{.Values.enableXID74Reg0Bit27Or29SetRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -2463,6 +2554,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "one of the bits (0, 1, 2 or 6) is set in register 2 and its repeating on same NVLink and GPU, likely a HW issue with ECC/Parity"
     evaluate_rule = {{.Values.enableRepeatedXID74Reg2HardwareIssueRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -2637,7 +2729,30 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "bit 13 is set in register 2, its an unexpected error please open an NVBug"
     evaluate_rule = {{.Values.enableXID74Reg2Bit13SetRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
+      '''
+      {
+        "$match": {
+          "$expr": {
+            "$and": [
+              {
+                "$gte": [
+                  "$healthevent.generatedtimestamp.seconds",
+                  {"$subtract": ["this.healthevent.generatedtimestamp.seconds", 86400]}
+                ]
+              },
+              {
+                "$lte": [
+                  "$healthevent.generatedtimestamp.seconds",
+                  "this.healthevent.generatedtimestamp.seconds"
+                ]
+              }
+            ]
+          }
+        }
+      }
+      ''',
       '''
       {
         "$match": {
@@ -2692,6 +2807,7 @@ config: |-
         }
       }
       ''',
+      '{"$limit": 1}'
     ]
 
     [[rules]]
@@ -2700,6 +2816,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "one of the bits (16 or 19) is set in register 2 and its repeating on same GPU, request for field diagnosis"
     evaluate_rule = {{.Values.enableRepeatedXID74Reg2Bit16Or19SetRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -2833,6 +2950,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "one of the bits (17 or 18) is set in register 2 and its repeating on same GPU, request for field diagnosis"
     evaluate_rule = {{.Values.enableRepeatedXID74Reg2Bit17Or18SetRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -2966,6 +3084,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "one of the bits (16 or 17) is set in register 3, unexpected error please open an NVBug"
     evaluate_rule = {{.Values.enableXID74Reg3UnexpectedErrorRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -3009,7 +3128,7 @@ config: |-
               "$map": {
                 "input": {
                   "$filter": {
-                    "input": "$healthevent.entitiesimpacted",
+                    "input": "this.healthevent.entitiesimpacted",
                     "cond": {
                       "$in": ["$$this.entitytype", ["REG0", "REG1", "REG2", "REG3", "REG4", "REG5", "REG6"]]
                     }
@@ -3048,12 +3167,42 @@ config: |-
         }
       }
       ''',
+      # Collapse to one document per GPU before the $lookup below. That
+      # sub-query reads only currentNodeName, which the mandatory first stage
+      # already pins to a single node, and gpuUuid. Every event on the same GPU
+      # therefore asks it the same question, so running it once per event makes
+      # cost grow with the square of the node's event rate. Grouping first caps
+      # the sub-queries at the number of GPUs on the node.
+      '''
+      {
+        "$group": {
+          "_id": {
+            "$arrayElemAt": [
+              {
+                "$map": {
+                  "input": {
+                    "$filter": {
+                      "input": {"$ifNull": ["this.healthevent.entitiesimpacted", []]},
+                      "cond": {"$eq": ["$$this.entitytype", "GPU_UUID"]}
+                    }
+                  },
+                  "in": "$$this.entityvalue"
+                }
+              },
+              0
+            ]
+          },
+          "doc": {"$first": "$$ROOT"}
+        }
+      }
+      ''',
+      # Restore the document shape the $lookup expects.
+      '{"$replaceRoot": {"newRoot": "$doc"}}',
       '''
       {
         "$lookup": {
           "from": "HealthEvents",
           "let": {
-            "currentEventId": "$_id",
             "currentNodeName": "$healthevent.nodename",
             "gpuUuid": {
               "$arrayElemAt": [
@@ -3061,7 +3210,7 @@ config: |-
                   "$map": {
                     "input": {
                       "$filter": {
-                        "input": {"$ifNull": ["$healthevent.entitiesimpacted", []]},
+                        "input": {"$ifNull": ["this.healthevent.entitiesimpacted", []]},
                         "cond": {"$eq": ["$$this.entitytype", "GPU_UUID"]}
                       }
                     },
@@ -3083,7 +3232,6 @@ config: |-
                         {"$subtract": [{"$divide": [{"$toLong": "$$NOW"}, 1000]}, 86400]}
                       ]
                     },
-                    {"$ne": ["$_id", "$$currentEventId"]},
                     {"$eq": ["$healthevent.nodename", "$$currentNodeName"]},
                     {"$ne": [{"$arrayElemAt": ["$healthevent.errorcode", 0]}, "74"]},
                     {
@@ -3145,7 +3293,10 @@ config: |-
           }
         }
       }
-      '''
+      ''',
+      # The reconciler only tests whether the result is non-empty, so stop at
+      # the first match rather than returning every surviving document.
+      '{"$limit": 1}'
     ]
 
     [[rules]]
@@ -3154,6 +3305,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "bit 18 is set in register 3, reset of fabric is required"
     evaluate_rule = {{.Values.enableXID74Reg3Bit18SetRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -3197,7 +3349,7 @@ config: |-
               "$map": {
                 "input": {
                   "$filter": {
-                    "input": "$healthevent.entitiesimpacted",
+                    "input": "this.healthevent.entitiesimpacted",
                     "cond": {
                       "$in": ["$$this.entitytype", ["REG0", "REG1", "REG2", "REG3", "REG4", "REG5", "REG6"]]
                     }
@@ -3231,12 +3383,42 @@ config: |-
         }
       }
       ''',
+      # Collapse to one document per GPU before the $lookup below. That
+      # sub-query reads only currentNodeName, which the mandatory first stage
+      # already pins to a single node, and gpuUuid. Every event on the same GPU
+      # therefore asks it the same question, so running it once per event makes
+      # cost grow with the square of the node's event rate. Grouping first caps
+      # the sub-queries at the number of GPUs on the node.
+      '''
+      {
+        "$group": {
+          "_id": {
+            "$arrayElemAt": [
+              {
+                "$map": {
+                  "input": {
+                    "$filter": {
+                      "input": {"$ifNull": ["this.healthevent.entitiesimpacted", []]},
+                      "cond": {"$eq": ["$$this.entitytype", "GPU_UUID"]}
+                    }
+                  },
+                  "in": "$$this.entityvalue"
+                }
+              },
+              0
+            ]
+          },
+          "doc": {"$first": "$$ROOT"}
+        }
+      }
+      ''',
+      # Restore the document shape the $lookup expects.
+      '{"$replaceRoot": {"newRoot": "$doc"}}',
       '''
       {
         "$lookup": {
           "from": "HealthEvents",
           "let": {
-            "currentEventId": "$_id",
             "currentNodeName": "$healthevent.nodename",
             "gpuUuid": {
               "$arrayElemAt": [
@@ -3244,7 +3426,7 @@ config: |-
                   "$map": {
                     "input": {
                       "$filter": {
-                        "input": {"$ifNull": ["$healthevent.entitiesimpacted", []]},
+                        "input": {"$ifNull": ["this.healthevent.entitiesimpacted", []]},
                         "cond": {"$eq": ["$$this.entitytype", "GPU_UUID"]}
                       }
                     },
@@ -3266,7 +3448,6 @@ config: |-
                         {"$subtract": [{"$divide": [{"$toLong": "$$NOW"}, 1000]}, 86400]}
                       ]
                     },
-                    {"$ne": ["$_id", "$$currentEventId"]},
                     {"$eq": ["$healthevent.nodename", "$$currentNodeName"]},
                     {"$ne": [{"$arrayElemAt": ["$healthevent.errorcode", 0]}, "74"]},
                     {
@@ -3328,7 +3509,10 @@ config: |-
           }
         }
       }
-      '''
+      ''',
+      # The reconciler only tests whether the result is non-empty, so stop at
+      # the first match rather than returning every surviving document.
+      '{"$limit": 1}'
     ]
 
     [[rules]]
@@ -3337,6 +3521,7 @@ config: |-
     recommended_action = "CONTACT_SUPPORT"
     message = "one of the bits (18, 19, 21, 22, 24, 25, 27, 28) is set in register 4 and its repeating on same NVLink, likely a HW issue with ECC/Parity"
     evaluate_rule = {{.Values.enableXID74Reg4HardwareIssueRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {
@@ -3515,6 +3700,7 @@ config: |-
     recommended_action = "NONE"
     message = "one of the bits (20, 23, 26, 29) is set in register 4, request for field diagnosis if user jobs are interrupted or error occurs repeatedly"
     evaluate_rule = {{.Values.enableXID74Reg4ECCErrorRule}}
+    when = "size(event.errorCode) > 0 && event.errorCode[0] == '74'"
     stage = [
       '''
       {

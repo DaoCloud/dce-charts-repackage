@@ -12,10 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Log level for the metadata-collector (debug, info, warn or error). Defaults to info; any other value falls back to info.
+logLevel: info
 image:
   repository: ghcr.m.daocloud.io/nvidia/nvsentinel/metadata-collector
   pullPolicy: IfNotPresent
-  tag: "v1.22.0"
+  tag: "v1.31.0"
 podAnnotations: {}
 resources:
   limits:
@@ -26,10 +28,32 @@ resources:
     memory: 128Mi
 # Runtime class name for the pod. The default "nvidia" is rendered on the
 # DaemonSet. Set runtimeClassName: "" to omit the field (CRI-O, and NRI-mode
-# clusters with no matching RuntimeClass). In NRI mode, also mount host driver
-# libraries via additionalHostVolumes / additionalVolumeMounts (and extraEnv
-# if LD_LIBRARY_PATH is needed).
+# clusters with no matching RuntimeClass). On GPU Operator NRI-mode clusters,
+# prefer nriPlugin below; with a host-installed driver you can instead mount
+# the host driver libraries via additionalHostVolumes / additionalVolumeMounts
+# (and extraEnv if LD_LIBRARY_PATH is needed).
+# Ignored when global.gpuDraEnabled is true: GPUCluster (DRA)
+# mode has no RuntimeClass, and the DaemonSet instead holds a DRA admin-access
+# claim on the node's GPUs so the DRA driver injects the driver libraries via CDI.
+# Also ignored when nriPlugin.enabled is true.
 runtimeClassName: "nvidia"
+# GPU Operator NRI plugin mode (GPU Operator cdi.nriPluginEnabled: true). That
+# mode has no "nvidia" RuntimeClass. When enabled, the DaemonSet omits
+# runtimeClassName and requests a management CDI device from the Container
+# Toolkit's NRI plugin with the pod annotation
+# nvidia.cdi.k8s.io/container.metadata-collector. This works with both the
+# driver container and a host-installed driver, and does not consume a GPU.
+#
+# Prerequisite: the toolkit honours management devices only in the GPU
+# Operator namespace unless the release namespace is listed in the toolkit
+# env NRI_MANAGEMENT_CDI_DEVICE_NAMESPACES (comma-separated). Otherwise it
+# skips injection silently and the pod crash-loops with
+# NVML ERROR_LIBRARY_NOT_FOUND.
+# Cannot be combined with global.gpuDraEnabled.
+nriPlugin:
+  # Unquoted boolean only; a quoted "false" is refused by the render.
+  enabled: false
+  cdiDevice: management.nvidia.com/gpu=all
 # Extra environment variables for the metadata-collector container (optional).
 # extraEnv:
 #   - name: LD_LIBRARY_PATH
@@ -66,3 +90,32 @@ kubeletHost:
       fieldPath: status.hostIP
 # Pod priority for this component. Overridden by the matching global when that is set.
 priorityClassName: ""
+# Prometheus metrics endpoint. Chart-local rather than global.metricsPort because this
+# DaemonSet is hostNetwork, so the port binds on the node and can collide with a host service
+# (kube-vip also uses 2112). Set enabled: false to run with no endpoint at all.
+metrics:
+  # Unquoted boolean only; a quoted "false" is truthy and the render refuses it.
+  enabled: true
+  # Move it if the node already uses 2112, e.g. 2113 under kube-vip.
+  port: 2112
+podMapper:
+  # Runs the pod device mapper, which writes the dgxc.nvidia.com/devices annotation that partial
+  # drains need. Set false only where the mapper cannot work, for example when the kubelet reports
+  # pods that the collector cannot see through the Kubernetes API. The GPU metadata file is still
+  # written, and partial drains then fail.
+  enabled: true
+  # Consecutive failed poll cycles tolerated before the container exits non-zero. The poll
+  # period is 30s, so the default rides out 5 minutes of failures, enough to outlast a
+  # credential rotation or a kubelet restart while still failing loudly if the collector is
+  # genuinely broken. Minimum 1, which restores exiting on the first failure.
+  maxConsecutiveFailures: 10
+# DaemonSet rolling update strategy.
+# type: RollingUpdate or OnDelete. rollingUpdate is only rendered for RollingUpdate.
+# maxUnavailable counts pods stranded on unreachable nodes as well, so a cluster with
+# many nodes down for service may need it raised or the rollout cannot start.
+# Example, absolute count instead of a percentage:
+#   updateStrategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 34}}
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 5%

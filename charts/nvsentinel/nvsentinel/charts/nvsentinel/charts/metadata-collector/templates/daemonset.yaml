@@ -12,6 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+{{- $gpuCluster := include "metadata-collector.gpuDraEnabled" . }}
+{{- $nriPlugin := include "metadata-collector.nriPluginEnabled" . }}
+{{- $podAnnotations := deepCopy (.Values.podAnnotations | default dict) }}
+{{- if $nriPlugin }}
+{{- /* The NRI plugin matches the suffix against the container name below. */}}
+{{- $_ := set $podAnnotations "nvidia.cdi.k8s.io/container.metadata-collector" .Values.nriPlugin.cdiDevice }}
+{{- end }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -20,15 +27,17 @@ metadata:
     {{- include "metadata-collector.labels" . | nindent 4 }}
 spec:
   updateStrategy:
-    type: RollingUpdate
+    type: {{ .Values.updateStrategy.type }}
+    {{- if eq .Values.updateStrategy.type "RollingUpdate" }}
     rollingUpdate:
-      maxUnavailable: 5%
+      maxUnavailable: {{ .Values.updateStrategy.rollingUpdate.maxUnavailable }}
+    {{- end }}
   selector:
     matchLabels:
       {{- include "metadata-collector.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
+      {{- with $podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -42,6 +51,11 @@ spec:
       {{- end }}
       hostNetwork: true
       hostPID: true
+      {{- if $gpuCluster }}
+      resourceClaims:
+        - name: gpus
+          resourceClaimTemplateName: {{ include "metadata-collector.fullname" . }}-admin-gpus
+      {{- end }}
       containers:
         - name: metadata-collector
           securityContext:
@@ -52,12 +66,29 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - --output-path={{ .Values.global.metadataPath }}
+            - --pod-mapper-enabled={{ .Values.podMapper.enabled }}
+            - --pod-mapper-max-consecutive-failures={{ .Values.podMapper.maxConsecutiveFailures }}
+            {{- if include "metadata-collector.metricsEnabled" . }}
+            - --metrics-port={{ .Values.metrics.port }}
+            {{- else }}
+            # 0 disables the endpoint. Omitting the flag would leave the binary on its default.
+            - --metrics-port=0
+            {{- end }}
+          {{- if include "metadata-collector.metricsEnabled" . }}
+          ports:
+            # The chart's PodMonitor selects on the release instance label and scrapes a port
+            # named "metrics", so this name is what gets these pods scraped.
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+          {{- end }}
           env:
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
                   apiVersion: v1
                   fieldPath: spec.nodeName
+            - name: LOG_LEVEL
+              value: "{{ .Values.logLevel }}"
             {{- if .Values.kubeletHost }}
             - name: KUBELET_HOST
               {{- toYaml .Values.kubeletHost | nindent 14 }}
@@ -67,6 +98,10 @@ spec:
             {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+            {{- if $gpuCluster }}
+            claims:
+              - name: gpus
+            {{- end }}
           volumeMounts:
             - name: output
               mountPath: /var/lib/nvsentinel
@@ -90,7 +125,7 @@ spec:
             type: Directory
         - name: pod-gpu-resources
           hostPath:
-            path: /var/lib/kubelet/pod-resources
+            path: {{ printf "%s/pod-resources" (include "metadata-collector.kubeletRootDir" .) | quote }}
             type: Directory
         {{- with .Values.additionalHostVolumes }}
         {{- toYaml . | nindent 8 }}
@@ -101,10 +136,8 @@ spec:
         {{- with (.Values.global.nodeSelector | default .Values.nodeSelector) }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-      {{- with (.Values.global.affinity | default .Values.affinity) }}
       affinity:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- include "metadata-collector.affinity" . | nindent 8 }}
       {{- with (.Values.global.tolerations | default .Values.tolerations) }}
       tolerations:
         {{- toYaml . | nindent 8 }}
@@ -112,6 +145,6 @@ spec:
       {{- with (.Values.global.priorityClassName | default .Values.priorityClassName) }}
       priorityClassName: {{ . | quote }}
       {{- end }}
-      {{- if .Values.runtimeClassName }}
+      {{- if and .Values.runtimeClassName (not $gpuCluster) (not $nriPlugin) }}
       runtimeClassName: {{ .Values.runtimeClassName }}
       {{- end }}

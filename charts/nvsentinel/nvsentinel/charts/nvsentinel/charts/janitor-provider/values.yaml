@@ -13,11 +13,13 @@
 # limitations under the License.
 
 replicaCount: 1
+# Log level for the janitor-provider (debug, info, warn or error). Defaults to info; any other value falls back to info.
+logLevel: info
 # Image configuration
 image:
   repository: ghcr.m.daocloud.io/nvidia/nvsentinel/janitor-provider
   pullPolicy: IfNotPresent
-  tag: "v1.22.0"
+  tag: "v1.31.0"
 nameOverride: ""
 fullnameOverride: "janitor-provider"
 serviceAccount:
@@ -87,7 +89,7 @@ auth:
 # The janitor-provider module supports multiple cloud providers for node reboot operations
 # Configure the appropriate CSP for your environment
 csp:
-  # CSP provider type (kind, kwok, aws, gcp, azure, oci, nebius, lambda, generic)
+  # CSP provider type (kind, kwok, aws, gcp, azure, oci, nebius, lambda, akamai, generic, label)
   # - kind: For local development with kind clusters (simulated reboots)
   # - kwok: For testing with kwok (simulated nodes)
   # - aws: For AWS EKS clusters
@@ -96,7 +98,9 @@ csp:
   # - oci: For Oracle Cloud Infrastructure OKE clusters
   # - nebius: For Nebius Managed Kubernetes (MK8s) clusters
   # - lambda: For Lambda Cloud clusters (reboot = power cycle, terminate = terminate instance)
+  # - akamai: For Akamai Cloud (LKE) clusters (reboot = instance reboot, terminate = recycle the LKE node)
   # - generic: For bare-metal / on-premises clusters (reboots via privileged Job)
+  # - label: Request reboot/terminate by labeling the Node (default keys are NKE)
   provider: "kind"
   # Generic provider configuration (only used when provider=generic)
   generic:
@@ -115,6 +119,17 @@ csp:
     imagePullSecrets: ""
     # Write a reboot attribution message to the node's syslog before rebooting
     writeSyslog: false
+  # Label provider configuration (only used when provider=label)
+  # Requests reboot/terminate by labeling the Node. An external controller
+  # running on the Kubernetes control plane watches the labels and performs
+  # the action. After reboot completion, that controller MUST remove the
+  # reboot label. The node is ready once the reboot label is gone and the
+  # node's boot ID has changed.
+  label:
+    # Node label spec used to request a reboot (key=value)
+    rebootKey: "nke.nvidia.com/reboot=requested-by-nvsentinel"
+    # Node label spec used to request termination (key=value)
+    terminateKey: "nke.nvidia.com/terminate=requested-by-nvsentinel"
   # AWS-specific configuration (only required when provider=aws)
   aws:
     # AWS region where the EKS cluster is running
@@ -245,3 +260,22 @@ csp:
       # It needs permission to power cycle and terminate instances, and must
       # trust this cluster's ServiceAccount.
       identityLRN: ""
+  # Akamai Cloud specific configuration (only required when provider=akamai)
+  # Reboot maps to the instance reboot operation. Terminate recycles the LKE node,
+  # which deletes it and provisions a replacement, or deletes a standalone instance.
+  akamai:
+    # apiEndpoint overrides the Akamai Cloud API base URL, set via AKAMAI_API_ENDPOINT.
+    # Must be https, and the host is checked in code against a fixed host
+    # allowlist (api.linode.com) with the /v4 path, so any other host or path
+    # fails at startup.
+    apiEndpoint: ""
+    # apiTokenSecretRef names the Secret containing the LINODE_TOKEN env var.
+    # Required when provider=akamai; plaintext token values are not supported.
+    # The token needs the linodes:read_write scope (reboot, delete) and the lke:read_write scope (LKE recycle).
+    # Example:
+    #   apiTokenSecretRef:
+    #     name: akamai-api-token
+    #     key: LINODE_TOKEN
+    apiTokenSecretRef:
+      name: ""
+      key: "LINODE_TOKEN"

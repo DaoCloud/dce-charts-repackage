@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.janitorEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -38,6 +39,12 @@ rules:
     - list
     - watch
     - patch
+- apiGroups:
+    - apps
+  resources:
+    - daemonsets
+  verbs:
+    - get
 - apiGroups:
     - batch
   resources:
@@ -170,3 +177,4 @@ rules:
   - externalremediationrequests/finalizers
   verbs:
   - update
+{{- end }}

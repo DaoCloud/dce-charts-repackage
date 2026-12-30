@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.postValidationEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -56,6 +57,13 @@ rules:
   - update
   - patch
 - apiGroups:
+  - resource.k8s.io
+  resources:
+  - resourceslices
+  verbs:
+  - list
+  - watch
+- apiGroups:
   - coordination.k8s.io
   resources:
   - leases
@@ -67,6 +75,39 @@ rules:
   - update
   - patch
   - delete
+{{- if .Values.controllers.maintenanceRequest.enabled }}
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - nvsentinel.dgxc.nvidia.com
+  resources:
+  - maintenancerequests
+  verbs:
+  - get
+  - list
+  - watch
+  - update
+  - patch
+- apiGroups:
+  - nvsentinel.dgxc.nvidia.com
+  resources:
+  - maintenancerequests/status
+  verbs:
+  - get
+  - update
+  - patch
+- apiGroups:
+  - nvsentinel.dgxc.nvidia.com
+  resources:
+  - maintenancerequests/finalizers
+  verbs:
+  - update
+{{- end }}
 {{- /*
   Add permissions for API groups and resources from config.providers.
 */}}
@@ -89,4 +130,5 @@ rules:
   - watch
   - create
   - delete
+{{- end }}
 {{- end }}

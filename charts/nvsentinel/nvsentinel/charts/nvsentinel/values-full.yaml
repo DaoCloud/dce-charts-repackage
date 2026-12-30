@@ -68,6 +68,30 @@ global:
     # for whichever are enabled, so they do not belong here — list only
     # publishers this chart does not ship. Absent means none; null is refused.
     crossNodeServiceAccounts: []
+  # Connection facts of the deployment platform connector, shared with the
+  # publishers. See docs/configuration/platform-connectors.md.
+  platformConnectorDeployment:
+    grpcPort: 50051
+    tls:
+      # "required" or "insecureDevelopmentMode" (development only).
+      mode: required
+  # DNS domain of the cluster (kubeadm networking.dnsDomain), used wherever the
+  # chart builds a service hostname or a certificate DNS name. Change it only on
+  # a cluster whose domain is not cluster.local, and then set the same domain
+  # where a subchart or value carries its own: mongodb-store.mongodb.clusterDomain,
+  # postgresql.clusterDomain, mongodb-store.psmdb-db.clusterServiceDNSSuffix
+  # (Percona, as svc.<domain>), and the full hostnames in
+  # janitor.config.cspProviderHost and fault-remediation.logCollector.uploadURL.
+  # See docs/configuration/README.md#cluster-domain.
+  clusterDomain: cluster.local
+  # IPv6 switch for NVSentinel's own charts. Set enabled: true on an IPv6-only
+  # or dual-stack cluster. It binds the GPU health monitor metrics server to "::"
+  # (unless metricsAddress is set to something other than "0.0.0.0"), turns on
+  # IPv6 in Bitnami and Percona MongoDB, and adds an IPv6 listener to the
+  # in-cluster file server. Every node must boot with IPv6 on. The GPU Operator
+  # needs its own setting. See docs/configuration/README.md#ipv6.
+  ipv6:
+    enabled: false
   # Docker image configuration
   image:
     # Image tag to use for all NVSentinel containers
@@ -155,6 +179,9 @@ global:
   #     effect: "NoSchedule"
   # Leave empty to use same as global tolerations
   systemNodeTolerations: []
+  # Kubelet's --root-dir. metadata-collector mounts <kubeletRootDir>/pod-resources
+  # from the host. Set this when kubelet runs with a non-default --root-dir.
+  kubeletRootDir: /var/lib/kubelet
   ################################################################################
   # MODULE ENABLE/DISABLE FLAGS
   #
@@ -162,6 +189,19 @@ global:
   # For production, typically enable all modules except healthEventsAnalyzer.
   ################################################################################
 
+  # Set true when GPUs are managed through DRA (GPU Operator GPUCluster mode).
+  # metadata-collector then holds a DRA admin-access GPU claim instead of using
+  # the nvidia RuntimeClass.
+  gpuDraEnabled: false
+  # SELinux options for the pods that share host directories without running
+  # privileged: platform-connectors, syslog-health-monitor and
+  # nic-health-monitor. Privileged pods already run as spc_t.
+  # On SELinux-enforcing nodes with RKE2 SELinux support (the default for RKE2
+  # RPM installs on SLES 16 and RHEL), container_t is denied the shared host
+  # paths (/var/run/nvsentinel, the NIC monitor state directories), so the
+  # platform-connector socket is never created and no monitor can publish.
+  # Set {type: spc_t} on those nodes. Empty (default) renders nothing.
+  seLinuxOptions: {}
   # GPU Health Monitor - monitors GPU hardware health via DCGM
   # Detects: XID errors, thermal issues, ECC errors, memory errors, NVLink failures
   # Requires: NVIDIA GPU Operator with DCGM installed
@@ -192,13 +232,17 @@ global:
     enabled: false
   # Janitor Module - executes node reboots and terminations
   # Integrates with cloud provider APIs to perform actual maintenance
-  # Supports: AWS, GCP, Azure, OCI, kind (for testing)
+  # Supports: AWS, GCP, Azure, OCI, Akamai (LKE), kind (for testing)
   # Requires: Cloud provider credentials configured
   janitor:
     enabled: false
+  # Lifecycle Manager - manages node validation and maintenance requests
+  # Requires: cert-manager or OpenShift service CA
+  lifecycleManager:
+    enabled: false
   # CSP Health Monitor - monitors cloud provider maintenance events
   # Detects scheduled maintenance windows from cloud provider APIs
-  # Supports: GCP (Compute Engine), AWS (EC2)
+  # Supports: GCP (Compute Engine), AWS (EC2), Akamai (LKE)
   # Requires: Cloud provider credentials configured
   cspHealthMonitor:
     enabled: false
@@ -242,6 +286,12 @@ global:
   # charts/preflight/values.yaml. See docs/configuration/preflight.md
   preflight:
     enabled: false
+  # NVCRE Certification Monitor - publishes health events for nodes that failed
+  # an NVCRE Certification, one per (node, variant, reason)
+  # Requires: cluster-readiness-engine installed (Certification CRD present),
+  # fault-quarantine enabled for the taint to be applied
+  nvcreCertificationMonitor:
+    enabled: false
 ################################################################################
 # PLATFORM CONNECTOR CONFIGURATION
 #
@@ -260,7 +310,7 @@ platformConnector:
     # Never: Never pull, use local image only
     pullPolicy: IfNotPresent
     # Image tag override - leave empty to use global.image.tag
-    tag: "v1.22.0"
+    tag: "v1.31.0"
   # Resource limits and requests
   # Limits: Maximum resources the pod can use
   # Requests: Resources guaranteed to be available
@@ -284,6 +334,14 @@ platformConnector:
   # Kubernetes connector configuration
   # Handles updating Kubernetes node status and conditions
   k8sConnector:
+    # Retry each failed Kubernetes write in place; completed writes are not repeated.
+    # Zero or omission selects 25 retries per write. Negative values are invalid.
+    # The batch deadline below can stop retries before the count is reached.
+    maxRetries: 25
+    # Whole-batch deadline, including API calls and backoff. Maximum: 5m.
+    # Zero or omission selects 1m. Later batches wait; permanent errors are skipped.
+    # For a 5m window, also increase maxRetries to 200.
+    maxRetryDuration: 1m
     # Maximum length of the node condition message
     # This is the maximum length of the node condition message that will be stored in the Kubernetes node status
     # If the node condition message is longer than this value, it will be truncated
@@ -387,10 +445,62 @@ platformConnector:
       #   override:
       #     isFatal: false
       #     recommendedAction: "CONTACT_SUPPORT"
+  # The deployment platform connector (central Deployment, experimental). See
+  # docs/configuration/platform-connectors.md#deployment-platform-connector.
+  deployment:
+    enabled: false
+    replicas: 3
+    nodeSelector: {}
+    tolerations: []
+    resources:
+      requests:
+        cpu: "1"
+        memory: 2Gi
+      limits:
+        cpu: "2"
+        memory: 4Gi
+    auth:
+      tokenCacheSize: 500000
+      tokenReviewQps: 1000
+      tokenReviewBurst: 2000
+    datastore:
+      maxPoolSize: 10
+    conditionUpdateTimeout: "10s"
+    connections:
+      maxAge: "10m"
+      maxIdle: "5m"
+      readBufferBytes: 8192
+      writeBufferBytes: 8192
+    kubernetes:
+      qps: 1000
+      burst: 2000
+      nodeMetadataCacheSize: 200000
+      nodeMetadataCacheTtl: "10m"
+  # The node-local DaemonSet; turn off only once every publisher publishes to
+  # the deployment. See docs/configuration/platform-connectors.md.
+  daemonset:
+    enabled: true
 # Unix socket path for inter-process communication
 # Health monitors connect to platform-connectors via this socket
 # Must be accessible by both monitors and platform-connectors
 socketPath: "/var/run/nvsentinel.sock"
+################################################################################
+# LIFECYCLE-MANAGER MODULE CONFIGURATION
+#
+# Controls the independent validation and maintenance request controllers.
+################################################################################
+lifecycle-manager:
+  controllers:
+    # Runs configured validation tests before returning nodes to service.
+    validationRequest:
+      enabled: true
+    # Publishes opening and clearing health events for MaintenanceRequests.
+    # Disabled by default because this is an opt-in API.
+    maintenanceRequest:
+      enabled: false
+  # Where the MaintenanceRequest controller's health events go: socket or
+  # deployment. See docs/configuration/platform-connectors.md.
+  publishTo: socket
 ################################################################################
 # FAULT-QUARANTINE MODULE CONFIGURATION
 #
@@ -418,7 +528,7 @@ fault-quarantine:
   image:
     repository: ghcr.m.daocloud.io/nvidia/nvsentinel/fault-quarantine
     pullPolicy: IfNotPresent
-    tag: "v1.22.0"
+    tag: "v1.31.0"
   # Pod resource limits and requests
   resources:
     limits:
@@ -458,9 +568,22 @@ fault-quarantine:
     # 0 disables this bound. When both are set the lower one binds, so percentage: 5 with
     # maxNodes: 10 means 5% but never more than 10 nodes. Prefer it when the blast radius
     # you care about is a number of machines rather than a share of the fleet, since a
-    # percentage silently changes meaning as the fleet grows. At least one of percentage
-    # and maxNodes must be positive.
+    # percentage silently changes meaning as the fleet grows. At least one of percentage,
+    # maxNodes, maxCordonedNodes and maxCordonedPercentage must be positive.
     maxNodes: 0
+    # Standing cap on how many nodes NVSentinel holds quarantined at once, counting only
+    # its own cordons. 0 disables it, and it is off by default.
+    #
+    # The two bounds above limit the rate of cordoning inside the window, not the total,
+    # so a rate that stays under the threshold still cordons a whole fleet given enough
+    # windows. This is the only bound that caps that.
+    maxCordonedNodes: 0
+    # Percentage form of maxCordonedNodes: trip when this share of the GPU fleet is held
+    # quarantined at once. 0 disables it. When both are set the lower one binds, exactly as
+    # percentage and maxNodes pair above. Prefer it when the blast radius you care about is
+    # a share of the fleet rather than a number of machines, since an absolute count
+    # silently changes meaning when the fleet is resized.
+    maxCordonedPercentage: 0
     # Cooldown period after circuit breaker trips
     # Circuit breaker waits this long before attempting to close again
     # Even if node count drops below threshold during cooldown, it stays open
@@ -471,6 +594,11 @@ fault-quarantine:
   # - Match conditions: When the rule should trigger
   # - Actions: What to do when conditions match (cordon, taint, label)
   # Rules are evaluated in order for each health event
+  #
+  # The node cache keeps only the label and annotation keys these expressions
+  # read, so how a Node rule is written decides how much memory it costs. Two
+  # rules that select the same nodes can prune differently.
+  # See docs/fault-quarantine.md#cached-node-fields before editing a Node rule.
   ruleSets:
     # Example rule 1: Quarantine nodes with fatal GPU errors
     # Enable or disable this ruleset; disabled rulesets are skipped entirely
@@ -569,6 +697,41 @@ fault-quarantine:
               !('k8saas.nvidia.com/ManagedByNVSentinel' in node.metadata.labels && node.metadata.labels['k8saas.nvidia.com/ManagedByNVSentinel'] == "false")
       cordon:
         shouldCordon: true
+    # Example rule 6: Taint nodes that failed an NVCRE certification
+    # NVCRE does not run on cordoned nodes (it reports them as
+    # HardwareFailureDetected and skips them), so a cordoned node could never be
+    # re-certified. Taint instead: ordinary workloads stay off the node while
+    # certification pods tolerate the taint and can rerun.
+    - enabled: true
+      version: "1"
+      name: "NVCRE certification monitor failure ruleset"
+      match:
+        all:
+          - kind: "HealthEvent"
+            expression: "event.agent == 'nvcre-certification-monitor' && event.checkName == 'NVCRECertFailed' && event.isFatal == true"
+          - kind: "Node"
+            expression: |
+              !('k8saas.nvidia.com/ManagedByNVSentinel' in node.metadata.labels && node.metadata.labels['k8saas.nvidia.com/ManagedByNVSentinel'] == "false")
+      cordon:
+        shouldCordon: false
+      taint:
+        key: "nvsentinel.dgxc.nvidia.com/nvcre-cert-failed"
+        value: "true"
+        effect: "NoSchedule"
+    # Example rule 7: Quarantine nodes with fatal health events analyzer errors
+    - enabled: true
+      version: "1"
+      name: "Health events analyzer fatal error ruleset"
+      match:
+        all:
+          - kind: "HealthEvent"
+            expression: "event.agent == 'health-events-analyzer' && event.isFatal == true"
+          - kind: "Node"
+            expression: |
+              !('k8saas.nvidia.com/ManagedByNVSentinel' in node.metadata.labels && node.metadata.labels['k8saas.nvidia.com/ManagedByNVSentinel'] == "false") &&
+              !('nvsentinel.dgxc.nvidia.com/managed' in node.metadata.labels && node.metadata.labels['nvsentinel.dgxc.nvidia.com/managed'] == "false")
+      cordon:
+        shouldCordon: true
 ################################################################################
 # NODE-DRAINER MODULE CONFIGURATION
 #
@@ -592,7 +755,7 @@ node-drainer:
   image:
     repository: ghcr.m.daocloud.io/nvidia/nvsentinel/node-drainer
     pullPolicy: IfNotPresent
-    tag: "v1.22.0"
+    tag: "v1.31.0"
   # Pod resource limits and requests
   resources:
     limits:
@@ -607,6 +770,12 @@ node-drainer:
   # After this timeout, pod may be force deleted (depends on eviction mode)
   # Must be a positive integer
   evictionTimeoutInSeconds: "60"
+  # Base duration for exponential backoff on drain requeues (e.g., 10s, 2s).
+  # Controls the delay before the first retry when a node cannot be drained immediately.
+  # Subsequent retries double up to a 2-minute ceiling.
+  # Set according to workload termination times (~1s for zero-grace pods, >= 30s for 30s grace).
+  # Default: 10s
+  requeueBackoffBase: 10s
   # System namespaces regex pattern
   # Pods in these namespaces are skipped during drain
   # This protects critical infrastructure pods from eviction
@@ -626,10 +795,17 @@ node-drainer:
   notReadyTimeoutMinutes: 5
   # Flag to restrict draining to GPU workloads
   # If enabled, only pods with the metadata-collector device annotation
-  # (indicating assigned GPU devices) are eligible for draining
+  # (indicating assigned GPU devices) are eligible for draining. Pods without
+  # the annotation are also eligible if a DRA ResourceClaim requests the
+  # gpu.nvidia.com DeviceClass for them
   # Default: false if not specified
   drainGPUPods: false
-  # Namespace-specific eviction strategies
+  # Pod-label and owner-kind eviction strategies, evaluated in order; the first matching policy wins.
+  # Set userNamespaces: [] before adding policies; both lists cannot be non-empty.
+  # Unmatched pods are outside the drain scope. Cannot be combined with customDrain.
+  # See docs/configuration/node-drainer.md#pod-drain-policies for examples.
+  podDrainPolicies: []
+  # Namespace-specific eviction strategies (alternative to podDrainPolicies)
   # Define how pods in different namespaces should be evicted
   # Multiple rules can be defined with namespace patterns
   userNamespaces:
@@ -677,7 +853,7 @@ fault-remediation:
   image:
     repository: ghcr.m.daocloud.io/nvidia/nvsentinel/fault-remediation
     pullPolicy: IfNotPresent
-    tag: "v1.22.0"
+    tag: "v1.31.0"
   # Pod resource limits and requests
   resources:
     limits:
@@ -803,7 +979,7 @@ fault-remediation:
     image:
       repository: ghcr.m.daocloud.io/nvidia/nvsentinel/log-collector
       pullPolicy: IfNotPresent
-      tag: v1.22.0
+      tag: v1.31.0
     # HTTP endpoint where logs will be uploaded
     # Should be the incluster-file-server or external storage
     # Logs are uploaded as tar.gz files
@@ -828,6 +1004,43 @@ fault-remediation:
     # Requires running on AWS and appropriate permissions
     enableAwsSosCollection: false
 ################################################################################
+# HEALTH-EVENTS-ANALYZER CONFIGURATION
+#
+# Evaluates rule-based aggregation pipelines against health events from the
+# datastore and publishes derived fatal health events for automated remediation.
+# Events are partitioned across concurrent workers by node name.
+################################################################################
+health-events-analyzer:
+  # Number of concurrent workers for event processing partitioned by node (default: 1)
+  # Scale this parameter based on the event ingestion rate in the datastore.
+  # Because each rule evaluation performs datastore aggregation queries (~17.5ms),
+  # each worker handles ~57 events/s. Increasing workers scales throughput linearly:
+  #   - 1 worker:   ~57 events/s  (default, clusters up to ~500 nodes)
+  #   - 4 workers:  ~220 events/s (clusters up to ~2,000 nodes)
+  #   - 8 workers:  ~440 events/s (clusters up to ~4,000 nodes)
+  #   - 16 workers: ~860 events/s (clusters up to ~8,000 nodes)
+  #   - 32 workers: ~1,680 events/s (clusters up to ~15,000 nodes)
+  workers: 1
+  # Maximum number of uncheckpointed in-flight events before backpressure is applied (default: 1000)
+  # When uncheckpointed events in memory reach this limit, ingestion from the watcher pauses.
+  # Increase proportionally when running with 16+ workers (e.g. 2000-4000) to avoid false stalls.
+  maxInFlight: 1000
+  # Maximum number of rule queries that run at the same time for one event (default: 1)
+  # The analyzer runs one query for each enabled rule. At 1 they run one at a time.
+  # A higher value shortens event handling, and it also speeds up a burst of events
+  # from one node, which more workers cannot do because events for one node stay in order.
+  ruleConcurrency: 1
+  # Registers rule_matched_entity_total{rule_name, node_name, entity_type, entity_value}.
+  # Off by default: entity labels add a series per GPU/GPC/TPC/SM on each node.
+  # rule_matched_total already reports that a rule fired without this.
+  # GPU UUID is never used as entity_value; PCI or GPU index is exported instead.
+  ruleMatchedEntityMetricEnabled: false
+  # Processing strategy for health events (default: EXECUTE_REMEDIATION)
+  # Valid values: EXECUTE_REMEDIATION, STORE_ONLY
+  processingStrategy: EXECUTE_REMEDIATION
+  # Where health events go: socket or deployment. See docs/configuration/platform-connectors.md.
+  publishTo: socket
+################################################################################
 # KUBERNETES-OBJECT-MONITOR CONFIGURATION
 #
 # Watches configured Kubernetes resources and generates health events when
@@ -837,6 +1050,25 @@ kubernetes-object-monitor:
   # Maximum time to wait for informer caches to synchronize on startup.
   # Large clusters may require a longer timeout while caches are populated.
   cacheSyncTimeout: 10m
+  # Where health events go: socket or deployment. See docs/configuration/platform-connectors.md.
+  publishTo: socket
+################################################################################
+# NVCRE-CERTIFICATION-MONITOR CONFIGURATION
+#
+# Watches NVIDIA Cluster Readiness Engine (NVCRE) Certification CRs and
+# publishes one health event per (node, variant, reason) failure. Requires the
+# cluster-readiness-engine operator and its Certification CRD to be installed.
+################################################################################
+nvcre-certification-monitor:
+  # How often a full reconciliation of all Certification CRs runs.
+  resyncInterval: 15m
+  # CEL policies evaluated against every (category, failedNode) entry of a
+  # failed Certification; a true result publishes an unhealthy event.
+  policies:
+    - name: certification-failures
+      match: "(failedNode.reason == 'ThresholdViolation') || (failedNode.reason == 'WorkloadFailed')"
+  # Where health events go: socket or deployment. See docs/configuration/platform-connectors.md.
+  publishTo: socket
 ################################################################################
 # GPU-HEALTH-MONITOR CONFIGURATION
 #
@@ -851,7 +1083,7 @@ gpu-health-monitor:
   image:
     repository: ghcr.m.daocloud.io/nvidia/nvsentinel/gpu-health-monitor
     pullPolicy: IfNotPresent
-    tag: "v1.22.0"
+    tag: "v1.31.0"
   # DCGM integration configuration
   # DCGM must be running in the cluster (typically via GPU Operator)
   dcgm:
@@ -861,9 +1093,10 @@ gpu-health-monitor:
     dcgmK8sServiceEnabled: true
     # DCGM service endpoint
     service:
-      # Service endpoint in format: servicename.namespace.svc
-      # Default GPU Operator deployment uses: nvidia-dcgm.gpu-operator.svc
-      endpoint: "nvidia-dcgm.gpu-operator.svc"
+      # Service endpoint in format: servicename.namespace.svc. Comma-separated hosts are
+      # tried in order; only one exists per cluster (nvidia-dcgm-dra in GPU Operator
+      # GPUCluster/DRA mode, nvidia-dcgm otherwise).
+      endpoint: "nvidia-dcgm-dra.gpu-operator.svc,nvidia-dcgm.gpu-operator.svc"
       # DCGM service port
       # Default DCGM port is 5555
       port: 5555
@@ -881,6 +1114,28 @@ gpu-health-monitor:
     # GpuDcgmConnectivityFailure with CONTACT_SUPPORT regardless of this setting.
     # Set to false only after validating embedded-mode detections on your fleet.
     probeStoreOnly: true
+  # DCGM connection lifecycle configuration
+  dcgmConnectivity:
+    # Optional startup gate for remote DCGM modes. The init container waits
+    # indefinitely until a functional DCGM API request succeeds. It is disabled
+    # by default for backward compatibility and cannot be used in embedded-mode.
+    startupGate:
+      # Enables the startup gate. This value must be a YAML boolean.
+      enabled: false
+      # Seconds to wait between failed readiness attempts.
+      retryIntervalSeconds: 5
+      # Maximum seconds allowed for one DCGM connection and discovery attempt.
+      # A timed-out attempt is terminated before the next retry begins.
+      connectTimeoutSeconds: 10
+    # Debounce runtime connectivity transitions after the monitor has started.
+    # Defaults preserve the existing fail-once, recover-once behavior.
+    runtimeDebounce:
+      # Example: failureThreshold: 4 and successThreshold: 2 publishes failure
+      # after four failed cycles and recovery after two successful cycles.
+      # Consecutive failed cycles required to publish an unhealthy event.
+      failureThreshold: 1
+      # Consecutive successful cycles required to clear a published failure.
+      successThreshold: 1
   # Use host networking for GPU health monitor pods
   # Required when:
   # - DCGM is running as hostProcess (not as service)
@@ -893,16 +1148,22 @@ gpu-health-monitor:
   # event, so they are never persisted or acted on. Useful for high-frequency,
   # non-actionable flaps (e.g. normal power-cap boost-clock behavior).
   dcgmHealthCheck:
+    # Enable DCGM IMEX health monitoring. Off by default because DRA can remove
+    # IMEX when idle; older hostengines filter its legacy incident instead.
+    imexMonitoringEnabled: false
     # List of error code names to suppress (native DCGM codes like
     # DCGM_FR_CLOCK_THROTTLE_POWER, or custom field-monitor codes like
-    # GPU_TEMP_HW_SLOWDOWN_VIOLATION). Defaults to POWER/THERMAL watch
-    # throttling, under both its canonical and deprecated alias names.
-    # Set to [] to report throttling too.
+    # GPU_TEMP_HW_SLOWDOWN_VIOLATION). Defaults include POWER/THERMAL watch
+    # throttling, under both its canonical and deprecated alias names, and the
+    # NVLink BER codes that DCGM 4.7.0 removed because they failed healthy GPUs.
+    # Set to [] to report all codes.
     suppressedErrorCodes:
       - DCGM_FR_CLOCK_THROTTLE_POWER
       - DCGM_FR_CLOCKS_EVENT_POWER
       - DCGM_FR_CLOCK_THROTTLE_THERMAL
       - DCGM_FR_CLOCKS_EVENT_THERMAL
+      - DCGM_FR_NVLINK_EFFECTIVE_BER_THRESHOLD
+      - DCGM_FR_NVLINK_SYMBOL_BER_THRESHOLD
     # Consecutive GpuDcgmConnectivityFailure cycles after which the recommended
     # action escalates from CONTACT_SUPPORT to RESTART_BM. Enable only for a
     # node-local endpoint where repeated unreachability is known to indicate a
@@ -958,6 +1219,8 @@ gpu-health-monitor:
   affinity: {}
   tolerations: []
   podAnnotations: {}
+  # Where health events go: socket or deployment. See docs/configuration/platform-connectors.md.
+  publishTo: socket
 ################################################################################
 # LABELER CONFIGURATION
 #
@@ -979,7 +1242,7 @@ labeler:
   image:
     repository: ghcr.m.daocloud.io/nvidia/nvsentinel/labeler
     pullPolicy: IfNotPresent
-    tag: "v1.22.0"
+    tag: "v1.31.0"
   podAnnotations: {}
   # Kata Containers detection configuration
   # Labeler checks node labels to determine Kata support
@@ -1002,22 +1265,79 @@ labeler:
   # When enabled, the labeler sets nvsentinel.dgxc.nvidia.com/driver.installed=true
   # on all nodes with nvidia.com/gpu.present=true, skipping driver pod detection.
   assumeDriverInstalled: false
+  # DCGM pod discovery
+  # Comma-separated values of the `app` pod label used to find the DCGM pod on each node.
+  # The default matches both the classic GPU Operator DCGM DaemonSet (nvidia-dcgm) and the
+  # GPUCluster/DRA-mode one (nvidia-dcgm-dra).
+  dcgmAppLabel: "nvidia-dcgm,nvidia-dcgm-dra"
+  # Driver pod discovery
+  # Value of the `app` pod label used to find the GPU Operator driver pod on each node.
+  driverAppLabel: "nvidia-driver-daemonset"
+  # GKE driver installer discovery
+  # Value of the `k8s-app` pod label used to find the GKE driver installer pod on each node.
+  gkeInstallerAppLabel: "nvidia-driver-installer"
   # Expected device count labels
   # Writes current/expected device-count labels from node labels or DRA ResourceSlice data.
+  # A class defines either one currentExpression with groupingLabels, or an ordered list of
+  # sources. For each node, the labeler uses the first source that applies. A source with
+  # resourceSliceDriver applies when the node has ResourceSlices from that driver. All sources
+  # of a class must count the same unit. See the labeler chart values.yaml for details.
   expectedDeviceCounts:
     enabled: true
     classes:
+      # Counts physical GPUs in both GPU Operator modes: from gpu.nvidia.com ResourceSlices in
+      # GPUCluster (DRA) mode, and from the GFD nvidia.com/gpu.count label in ClusterPolicy mode.
       - name: gpu
         enabled: true
         labels:
           current: nvsentinel.dgxc.nvidia.com/gpu.count.current
           expected: nvsentinel.dgxc.nvidia.com/gpu.count.expected
-        groupingLabels:
-          - node.kubernetes.io/instance-type
-          - nvidia.com/gpu.product
         expectedCountOverrides: []
-        currentExpression: |
-          int(node.metadata.labels['nvidia.com/gpu.count'])
+        sources:
+          - name: dra
+            resourceSliceDriver: gpu.nvidia.com
+            groupingLabels:
+              - node.kubernetes.io/instance-type
+            currentExpression: |
+              sum(resourceSlices
+                .filter(rs, has(rs.spec.devices))
+                .map(rs, rs.spec.devices
+                  .filter(d,
+                    has(d.attributes) &&
+                    'type' in d.attributes &&
+                    has(d.attributes['type'].string) &&
+                    d.attributes['type'].string == 'gpu'
+                  )
+                  .size()
+                ))
+            groupingExpression: |
+              resourceSlices
+                .map(rs, has(rs.spec.devices) ? rs.spec.devices : [])
+                .flatten()
+                .filter(d,
+                  has(d.attributes) &&
+                  'type' in d.attributes &&
+                  has(d.attributes['type'].string) &&
+                  d.attributes['type'].string == 'gpu' &&
+                  'productName' in d.attributes &&
+                  has(d.attributes['productName'].string)
+                )
+                .map(d, d.attributes['productName'].string)
+          - name: gfd
+            groupingLabels:
+              - node.kubernetes.io/instance-type
+              - nvidia.com/gpu.product
+            # Count the GFD label only while the device plugin advertises GPUs. GPUCluster
+            # (DRA) mode has no device plugin, so a nvidia.com/gpu.count label left from
+            # ClusterPolicy mode is not counted when the DRA slices are gone. -1 means
+            # that the source does not apply, so the class is skipped.
+            currentExpression: |
+              has(node.status.allocatable) &&
+              node.status.allocatable.exists(r,
+                (r == 'nvidia.com/gpu' || r == 'nvidia.com/gpu.shared' || r.startsWith('nvidia.com/mig-')) &&
+                int(node.status.allocatable[r]) > 0)
+                ? int(node.metadata.labels['nvidia.com/gpu.count'])
+                : -1
       - name: nic
         enabled: true
         labels:
@@ -1068,7 +1388,7 @@ labeler:
 # Watches maintenance CRDs created by fault-remediation and performs the
 # actual infrastructure operations.
 #
-# Supports: AWS, GCP, Azure, OCI, kind (for testing), kwok (for testing)
+# Supports: AWS, GCP, Azure, OCI, generic, label, kind (for testing), kwok (for testing)
 ################################################################################
 janitor:
   # Number of pod replicas (recommend 1 for consistency)
@@ -1077,7 +1397,7 @@ janitor:
   image:
     repository: ghcr.m.daocloud.io/nvidia/nvsentinel/janitor
     pullPolicy: IfNotPresent
-    tag: "v1.22.0"
+    tag: "v1.31.0"
   # Kubernetes service account configuration
   serviceAccount:
     # Create service account
@@ -1439,6 +1759,23 @@ mongodb-store:
         registry: docker.m.daocloud.io
         repository: bitnamilegacy/mongodb-exporter
         tag: 0.41.2-debian-12-r1
+  # NetworkPolicy configuration
+  networkPolicy:
+    # Additional namespaces permitted to scrape the mongodb_exporter metrics endpoint (port 9216).
+    # Applied only when usePerconaOperator=true. The release namespace is always permitted.
+    additionalScrapeNamespaces: []
+    # Additional ingress rules for the metrics endpoint (port 9216).
+    # Applied only when usePerconaOperator=true.
+    # Each entry is rendered directly under 'from:' in the port 9216 ingress rule.
+    # Example:
+    # additionalScrapeRules:
+    #   - namespaceSelector:
+    #       matchLabels:
+    #         kubernetes.io/metadata.name: monitoring
+    #     podSelector:
+    #       matchLabels:
+    #         app.kubernetes.io/name: prometheus
+    additionalScrapeRules: []
 ################################################################################
 # EVENT-EXPORTER CONFIGURATION
 #
@@ -1455,7 +1792,7 @@ event-exporter:
   image:
     repository: ghcr.m.daocloud.io/nvidia/nvsentinel/event-exporter
     pullPolicy: IfNotPresent
-    tag: "v1.22.0"
+    tag: "v1.31.0"
   # Pod annotations
   # Example - for Istio service mesh:
   # podAnnotations:
@@ -1477,6 +1814,15 @@ event-exporter:
   #   --from-literal=oidc-client-secret='YOUR_CLIENT_SECRET' \
   #   -n nvsentinel
   oidcSecretName: "event-exporter-oidc-secret"
+  # Extra environment variables to add to the event-exporter container.
+  # Use this to route sink and OIDC token requests through an HTTP proxy.
+  # Example:
+  # extraEnv:
+  #   - name: HTTPS_PROXY
+  #     value: "http://proxy.example.com:3128"
+  #   - name: NO_PROXY
+  #     value: ".svc,.cluster.local"
+  extraEnv: []
   # Event exporter configuration
   # Structured YAML configuration that gets converted to TOML format in the ConfigMap
   exporter:
@@ -1610,17 +1956,17 @@ preflight:
   image:
     repository: ghcr.m.daocloud.io/nvidia/nvsentinel/preflight
     pullPolicy: IfNotPresent
-    tag: "v1.22.0"
+    tag: "v1.31.0"
     initContainers:
       dcgmDiag:
         repository: ghcr.m.daocloud.io/nvidia/nvsentinel/preflight-dcgm-diag
-        tag: "v1.22.0"
+        tag: "v1.31.0"
       ncclLoopback:
         repository: ghcr.m.daocloud.io/nvidia/nvsentinel/preflight-nccl-loopback
-        tag: "v1.22.0"
+        tag: "v1.31.0"
       ncclAllreduce:
         repository: ghcr.m.daocloud.io/nvidia/nvsentinel/preflight-nccl-allreduce
-        tag: "v1.22.0"
+        tag: "v1.31.0"
   imagePullSecrets: []
   imageCache:
     # Enables a DaemonSet that keeps all configured preflight check images
@@ -1713,7 +2059,8 @@ preflight:
     # DCGM diagnostic - runs DCGM diag against allocated GPUs
     # Env vars:
     #   DCGM_DIAG_LEVEL       - diagnostic depth 1-4 (default 2)
-    #   DCGM_HOSTENGINE_ADDR  - hostengine gRPC endpoint (default nvidia-dcgm.gpu-operator.svc:5555)
+    #   DCGM_HOSTENGINE_ADDR  - comma-separated hostengine gRPC endpoints tried in order
+    #                           (default nvidia-dcgm-dra.gpu-operator.svc:5555,nvidia-dcgm.gpu-operator.svc:5555)
     - name: preflight-dcgm-diag
       inheritUserEnv: false
       inheritUserVolumeMounts: false
@@ -1900,6 +2247,7 @@ preflight:
     # Mirror pod-level DRA resource claims to init containers.
     # Ensures init containers get same device access (GPUs, RDMA NICs,
     # IMEX channels). Defaults to true when omitted.
+    # DRA GPU pods (claims for gpu.nvidia.com) always get their claims mirrored.
     # mirrorResourceClaims: true
   ##############################################################################
   # NAMESPACE SELECTION
@@ -1913,6 +2261,11 @@ preflight:
   # Network policy to allow API server -> webhook traffic
   networkPolicy:
     enabled: true
+  # Where the injected checks publish: socket or deployment. See docs/configuration/platform-connectors.md.
+  publishTo: socket
+  # True when the workload pods run on the host network; the deployment
+  # platform connector's gRPC rule then admits every source. See docs/configuration/platform-connectors.md.
+  hostNetworkWorkloads: false
 ################################################################################
 # END OF CONFIGURATION
 ################################################################################
@@ -1921,3 +2274,10 @@ janitor-provider:
     audience: "nvsentinel-csp-provider"
     allowedUsernames: []
   janitorServiceAccountName: "janitor"
+  csp:
+    # Set provider to "label" on Forge/NKE (or any platform that remediates from node labels).
+    # After reboot completion, the external controller MUST remove the reboot label.
+    # provider: "label"
+    label:
+      rebootKey: "nke.nvidia.com/reboot=requested-by-nvsentinel"
+      terminateKey: "nke.nvidia.com/terminate=requested-by-nvsentinel"

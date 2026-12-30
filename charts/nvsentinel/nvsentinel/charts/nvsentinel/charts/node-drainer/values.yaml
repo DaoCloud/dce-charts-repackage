@@ -19,7 +19,7 @@ clientCertMountPath: /etc/ssl/client-certs
 image:
   repository: ghcr.m.daocloud.io/nvidia/nvsentinel/node-drainer
   pullPolicy: IfNotPresent
-  tag: "v1.22.0"
+  tag: "v1.31.0"
 podAnnotations: {}
 resources:
   limits:
@@ -32,6 +32,12 @@ resources:
 # Maximum time to wait for a pod to gracefully terminate before force deletion
 # Must be a positive integer, converted to time.Duration in the code
 evictionTimeoutInSeconds: "60"
+# Base duration for exponential backoff on drain requeues
+# Controls the delay before the first retry when a node cannot be drained immediately.
+# Subsequent retries double up to a 2-minute ceiling.
+# Useful floor is the workload's pod termination time:
+# ~1s for zero-grace pods, or >= 30s when terminationGracePeriodSeconds is 30s.
+requeueBackoffBase: 10s
 # Regular expression pattern matching system namespaces
 # Pods in these namespaces are skipped during the drain process
 systemNamespaces: "^(nvsentinel|kube-system|gpu-operator|gmp-system|network-operator|skyhook)$"
@@ -47,12 +53,15 @@ deleteAfterTimeoutMinutes: 60
 notReadyTimeoutMinutes: 5
 # Flag to restrict draining to GPU workloads
 # If enabled, only pods with the metadata-collector device annotation
-# (indicating assigned GPU devices) are eligible for draining
+# (indicating assigned GPU devices) are eligible for draining. Pods without
+# the annotation are also eligible if they request GPUs through container
+# limits or a DRA ResourceClaim for the gpu.nvidia.com DeviceClass
 # Default: false if not specified
 drainGPUPods: false
 # User namespace configuration with eviction modes
 # Defines how pods in different namespaces should be evicted during node drain
 # Each entry specifies a namespace pattern and its corresponding eviction mode
+# Mutually exclusive with podDrainPolicies; set userNamespaces: [] to use pod policies.
 userNamespaces:
   # Namespace name or pattern (* matches all user namespaces)
   - name: "*"
@@ -61,6 +70,23 @@ userNamespaces:
     # - "AllowCompletion": Wait for pod to complete gracefully (respects terminationGracePeriodSeconds)
     # - "DeleteAfterTimeout": Wait for deleteAfterTimeoutMinutes, then force delete if still running
     mode: "AllowCompletion"
+# Ordered pod-label policies are mutually exclusive with userNamespaces, and with customDrain
+# unless customDrain.nodeSelector scopes it to part of the cluster -- the unmatched nodes are
+# then drained by these policies.
+# Set userNamespaces: [] above when enabling policies.
+# The first matching policy wins; unmatched pods are outside the drain scope.
+# podSelector uses Kubernetes label selector syntax; namespace is an optional glob.
+# ownerKinds lists controller kinds as they appear in pod owner references (e.g. StatefulSet,
+# ReplicaSet, Job). Each policy needs podSelector, ownerKinds or both; with both, a pod must match both.
+podDrainPolicies: []
+#  - name: replaceable-workers
+#    namespace: training-*
+#    podSelector: "example.com/drain-mode=immediate"
+#    mode: Immediate
+#  - name: stateful-workloads
+#    ownerKinds: ["StatefulSet"]
+#    mode: AllowCompletion
+
 # If enabled, the node-drainer will only drain pods which are leveraging the GPU_UUID impacted entity in
 # COMPONENT_RESET HealthEvents. If disabled, the node-drainer will drain all eligible pods
 # on the impacted node for the configured namespaces regardless of the remediation action.
@@ -69,6 +95,8 @@ userNamespaces:
 # action in fault-remediation must map to a custom resource which takes action only against the GPU_UUID.
 # If partial drain was enabled in node-drainer but fault-remediation mapped COMPONENT_RESET to a reboot
 # action, pods which weren't drained would be restarted as part of the reboot.
+# With post-remediation validation, keep fault-quarantine.validation.partialDrainEnabled in sync with
+# this value, or set global.partialDrainEnabled, which overrides both.
 partialDrainEnabled: false
 # Registers node_drainer_partial_drains_total{node, entity_type, entity_value}. Off by default:
 # entity_value is a GPU UUID, so it adds a series per GPU. The drain_scope label on
@@ -77,10 +105,19 @@ partialDrainEntityMetricEnabled: false
 # Custom drain configuration for extensible drain handling
 # When enabled, node-drainer creates a customer-defined CR from a template instead of evicting pods directly
 # The customer controller is responsible for draining pods and updating the CR status
-# Mutually exclusive with userNamespaces (only one can be enabled)
+# Mutually exclusive with userNamespaces and podDrainPolicies, unless nodeSelector scopes
+# custom drain to part of the cluster
 customDrain:
   # Enable custom drain mechanism
   enabled: false
+  # Restrict custom drain to the nodes matching this label selector, using standard
+  # label selector syntax (e.g. "scheduler=slurm", "scheduler in (slurm,lsf)").
+  # Nodes that do not match keep the built-in eviction path, so userNamespaces or
+  # podDrainPolicies must stay configured for them -- a selector with neither is
+  # rejected at startup, because those nodes would be marked drained without evicting
+  # any pod.
+  # Empty sends every node through custom drain.
+  nodeSelector: ""
   # Name of the ConfigMap containing the drain template
   # Customer must create this ConfigMap with the drain template file
   templateConfigMapName: "drain-template"
@@ -108,3 +145,4 @@ customDrain:
   timeout: "30m"
 # Pod priority for this component. Overridden by the matching global when that is set.
 priorityClassName: ""
+defaultDrainMode: AllowCompletion

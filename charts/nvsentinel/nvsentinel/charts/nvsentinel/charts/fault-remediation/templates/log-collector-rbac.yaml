@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.faultRemediationEnabled" . }}
 # Source: manifests/log-collector-job.yaml
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
@@ -43,4 +44,4 @@ subjects:
     name: log-collector-job
     namespace: {{ .Release.Namespace }}
 {{- end }}
-
+{{- end }}

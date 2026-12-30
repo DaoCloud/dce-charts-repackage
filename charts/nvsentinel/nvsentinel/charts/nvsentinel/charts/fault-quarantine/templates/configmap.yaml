@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.faultQuarantineEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -26,11 +27,19 @@ data:
     [circuitBreaker]
     percentage = {{ .Values.circuitBreaker.percentage }}
     maxNodes = {{ .Values.circuitBreaker.maxNodes | default 0 }}
+    maxCordonedNodes = {{ .Values.circuitBreaker.maxCordonedNodes | default 0 }}
+    maxCordonedPercentage = {{ .Values.circuitBreaker.maxCordonedPercentage | default 0 }}
     duration = {{ .Values.circuitBreaker.duration | quote }}
     
+    {{- $toggles := .Values.builtinRuleToggles | default dict }}
     {{- range .Values.ruleSets }}
+    {{- $origEnabled := true }}
+    {{- if hasKey . "enabled" }}
+    {{- $origEnabled = .enabled }}
+    {{- end }}
+    {{- $effectiveEnabled := include "nvsentinel.repackage.ruleToggleEnabled" (dict "toggles" $toggles "name" .name "default" $origEnabled) }}
     [[rule-sets]]
-      enabled = {{ if hasKey . "enabled" }}{{ .enabled }}{{ else }}true{{ end }}
+      enabled = {{ $effectiveEnabled }}
       version = {{ .version | quote }}
       name = {{ .name | quote }}
       priority = {{ .priority | default 0 }}
@@ -71,3 +80,61 @@ data:
       [rule-sets.cordon]
         shouldCordon = {{ .cordon.shouldCordon }}
     {{- end }}
+
+    {{- $scope := include "nvsentinel.repackage.actionScope" . }}
+    {{- $validationEnabled := ternary (eq (include "nvsentinel.repackage.postValidationEnabled" .) "true") (.Values.validation.enabled) (ne $scope "") }}
+    {{- if $validationEnabled }}
+    [validation]
+      enabled = true
+      apiGroup = {{ .Values.validation.apiGroup | quote }}
+      version = {{ .Values.validation.version | quote }}
+      kind = {{ .Values.validation.kind | quote }}
+      resource = {{ printf "%ss" (.Values.validation.kind | lower) | quote }}
+      templateFileName = {{ .Values.validation.templateFileName | quote }}
+      templateMountPath = "/etc/config"
+      {{- $global := .Values.global | default dict }}
+      partialDrainEnabled = {{ include "nvsentinel.repackage.partialDrainEnabled" (dict "global" $global "local" .Values.validation.partialDrainEnabled) }}
+
+    {{- $remediationMode := include "nvsentinel.repackage.remediationMode" . }}
+    {{- range .Values.validation.ruleSets }}
+    {{- $ruleName := .name }}
+    [[validation.ruleSets]]
+      enabled = {{ if hasKey . "enabled" }}{{ .enabled }}{{ else }}true{{ end }}
+      version = {{ .version | quote }}
+      name = {{ .name | quote }}
+      priority = {{ .priority | default 0 }}
+      tests = {{ .tests | default list | toJson }}
+      {{- if .match.all }}
+      {{- range .match.all }}
+      {{- $expr := .expression }}
+      {{- if and (eq $remediationMode "node-reboot") (eq $ruleName "Post-reboot validation") (eq .kind "HealthEvent") (contains "event.recommendedAction in [15, 24]" $expr) }}
+        {{- $expr = replace "event.recommendedAction in [15, 24]" "event.recommendedAction in [2, 15, 24]" $expr }}
+      {{- end }}
+
+      [[validation.ruleSets.match.all]]
+        kind = {{ .kind | quote }}
+        expression = {{ if contains "\n" $expr }}'''
+            {{ $expr | trim }}
+        '''{{ else }}{{ $expr | quote }}{{ end }}
+      {{- end }}
+      {{- end }}
+      {{- if .match.any }}
+      {{- range .match.any }}
+
+      [[validation.ruleSets.match.any]]
+        kind = {{ .kind | quote }}
+        expression = {{ if contains "\n" .expression }}'''
+            {{ .expression | trim }}
+        '''{{ else }}{{ .expression | quote }}{{ end }}
+      {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- end }}
+
+  {{- if and $validationEnabled .Values.validation.templates }}
+  {{- range $templateName, $templateContent := .Values.validation.templates }}
+  {{ $templateName }}: |
+{{- $templateContent | nindent 4 }}
+  {{- end }}
+  {{- end }}
+{{- end }}

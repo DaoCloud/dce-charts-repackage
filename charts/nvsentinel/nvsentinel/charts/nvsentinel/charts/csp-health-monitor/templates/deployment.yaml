@@ -100,6 +100,9 @@ spec:
       {{- if include "nvsentinel.pcAuth.enabled" . }}
       {{- include "nvsentinel.pcAuth.volume" . | nindent 6 }}
       {{- end }}
+      {{- with include "nvsentinel.publish.volumes" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
       containers:
         - name: {{ .Chart.Name }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default ((.Values.global).image).tag | default .Chart.AppVersion }}"
@@ -172,6 +175,13 @@ spec:
             {{- /* With workload identity the credential env vars and the token
                    volume are injected by lambda-pod-identity-webhook, keyed off
                    the ServiceAccount annotation, so nothing is declared here. */}}
+            {{- end }}
+            {{- if eq .Values.cspName "akamai" }}
+            - name: LINODE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "akamaiApiTokenSecret.name must be set when cspName=akamai" (.Values.akamaiApiTokenSecret).name }}
+                  key: {{ (.Values.akamaiApiTokenSecret).key | default "LINODE_TOKEN" }}
             {{- end }}
           envFrom:
             - configMapRef:
@@ -247,12 +257,18 @@ spec:
           {{- if include "nvsentinel.pcAuth.enabled" . }}
           {{- include "nvsentinel.pcAuth.volumeMount" . | nindent 10 }}
           {{- end }}
+          {{- with include "nvsentinel.publish.volumeMounts" . }}
+          {{- . | nindent 10 }}
+          {{- end }}
           env:
             - name: LOG_LEVEL
               value: "{{ .Values.quarantineTriggerEngine.logLevel | default .Values.logLevel }}"
             # App name for connection identification in logs and currentOp
             - name: APP_NAME
               value: "maintenance-notifier"
+            {{- with include "nvsentinel.publish.envVars" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ if .Values.global.datastore }}{{ .Release.Name }}-datastore-config{{ else }}mongodb-config{{ end }}

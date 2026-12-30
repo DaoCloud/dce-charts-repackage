@@ -69,6 +69,23 @@ scramAppUser:
 job:
   nodeSelector: {}
   tolerations: []
+# NetworkPolicy configuration
+networkPolicy:
+  # Additional namespaces permitted to scrape the mongodb_exporter metrics endpoint (port 9216).
+  # Applied only when usePerconaOperator=true. The release namespace is always permitted.
+  additionalScrapeNamespaces: []
+  # Additional ingress rules for the metrics endpoint (port 9216).
+  # Applied only when usePerconaOperator=true.
+  # Each entry is rendered directly under 'from:' in the port 9216 ingress rule.
+  # Example:
+  # additionalScrapeRules:
+  #   - namespaceSelector:
+  #       matchLabels:
+  #         kubernetes.io/metadata.name: monitoring
+  #     podSelector:
+  #       matchLabels:
+  #         app.kubernetes.io/name: prometheus
+  additionalScrapeRules: []
 # =============================================================================
 # Bitnami MongoDB Configuration (used when usePerconaOperator=false)
 # =============================================================================
@@ -120,7 +137,42 @@ mongodb:
     size: &persistenceSize "8Gi"
   automountServiceAccountToken: true
   pdb:
-    minAvailable: 2 # At least 2 replicas must be available (ensures quorum)
+    # BOTH EMPTY ON PURPOSE. The subchart template then renders
+    # `maxUnavailable: 1`, which is Bitnami's documented behaviour for this
+    # case: "Defaults to 1 if both pdb.minAvailable and pdb.maxUnavailable are
+    # empty" (charts/mongodb/values.yaml, pdb.maxUnavailable).
+    #
+    # That default bounds VOLUNTARY DISRUPTIONS to one member at a time. It is
+    # not a quorum guarantee, and it is worth being exact about that:
+    #
+    #   replicaCount >= 3  evicting one leaves a majority, so quorum survives
+    #   replicaCount == 2  the majority of 2 is 2, so evicting one leaves no
+    #                      majority and the set loses its primary - one member
+    #                      away is already too many at this size
+    #   replicaCount == 1  the eviction IS the outage; there is no quorum to
+    #                      preserve, and permitting it is the deliberate trade -
+    #                      a drain that completes, against a budget that can
+    #                      never be satisfied
+    #
+    # It is still the right default because it is the tightest bound that
+    # permits any voluntary disruption at all, which is what a drain needs.
+    # Sizes where one eviction is unacceptable want their own value, not a
+    # budget that forbids every eviction.
+    #
+    # This block previously set `minAvailable: 2`, which is correct only at
+    # exactly replicaCount 3. Below 3 it can never be met, so disruptionsAllowed
+    # is 0 and any drain of the node hosting a member blocks indefinitely.
+    # Above 3 it is too permissive: at 5 members it allows 3 to go away, leaving
+    # 2, which loses quorum and makes the replica set read-only.
+    #
+    # DO NOT set maxUnavailable to a literal here. The template emits
+    # minAvailable whenever it is truthy AND maxUnavailable whenever that is
+    # truthy, so a literal here combines with an operator's own
+    # `pdb.minAvailable` into a PodDisruptionBudget carrying both fields, which
+    # the API server rejects as mutually exclusive. Leaving it empty keeps an
+    # explicit operator override working and still yields 1 by default.
+    minAvailable: ""
+    maxUnavailable: ""
   initContainers:
     - name: create-mongodb-credentials
       image: "{{ .Values.helperImages.kubectl.repository }}:{{ .Values.helperImages.kubectl.tag }}"
@@ -128,38 +180,7 @@ mongodb:
       command:
         - sh
         - -c
-        - |
-          set -e
-
-          # Check if MongoDB credentials secret exists
-          secret=$(kubectl get secret mongodb -n {{ .Release.Namespace }} --ignore-not-found)
-          if [ -z "$secret" ]; then
-            echo "Secret mongodb does not exist, creating it with random values..."
-            
-            # Generate random passwords (32 chars, alphanumeric)
-            ROOT_PASSWORD=$(head -c 24 /dev/urandom | base64 | tr -d '+/=' | cut -c1-32)
-            REPLICA_SET_KEY=$(head -c 24 /dev/urandom | base64 | tr -d '+/=' | cut -c1-32)
-            
-            # Create the secret with annotation in a single command
-            kubectl create secret generic mongodb \
-              -n {{ .Release.Namespace }} \
-              --from-literal=mongodb-root-password="$ROOT_PASSWORD" \
-              --from-literal=mongodb-replica-set-key="$REPLICA_SET_KEY" \
-              --from-literal=mongodb-passwords="" \
-              --from-literal=mongodb-metrics-password="" \
-              --dry-run=client -o yaml | \
-              sed '/^metadata:/a\  annotations:\n    helm.sh/resource-policy: keep' | \
-              kubectl apply -f -
-            
-            echo "Secret mongodb created with random credentials."
-            echo "NOTE: These credentials will be preserved for data retention."
-          else
-            echo "Secret mongodb already exists, will reuse existing credentials..."
-            echo "This ensures data retention across reinstalls."
-          fi
-
-          echo "MongoDB credentials initialization completed."
-          echo "=============================="
+        - "set -e\n\n# Check if MongoDB credentials secret exists\nsecret=$(kubectl get secret mongodb -n {{ .Release.Namespace }} --ignore-not-found)\nif [ -z \"$secret\" ]; then\n  echo \"Secret mongodb does not exist, creating it with random values...\"\n  \n  # Generate random passwords (32 chars, alphanumeric)\n  ROOT_PASSWORD=$(head -c 24 /dev/urandom | base64 | tr -d '+/=' | cut -c1-32)\n  REPLICA_SET_KEY=$(head -c 24 /dev/urandom | base64 | tr -d '+/=' | cut -c1-32)\n  \n  # Create the secret with annotation in a single command\n  kubectl create secret generic mongodb \\\n    -n {{ .Release.Namespace }} \\\n    --from-literal=mongodb-root-password=\"$ROOT_PASSWORD\" \\\n    --from-literal=mongodb-replica-set-key=\"$REPLICA_SET_KEY\" \\\n    --from-literal=mongodb-passwords=\"\" \\\n    --from-literal=mongodb-metrics-password=\"\" \\\n    --dry-run=client -o yaml | \\\n    sed '/^metadata:/a\\  annotations:\\n    helm.sh/resource-policy: keep' | \\\n    kubectl apply -f -\n  \n  echo \"Secret mongodb created with random credentials.\"\n  echo \"NOTE: These credentials will be preserved for data retention.\"\nelse\n  echo \"Secret mongodb already exists, will reuse existing credentials...\"\n  echo \"This ensures data retention across reinstalls.\"\nfi\n\necho \"MongoDB credentials initialization completed.\"\necho \"==============================\"\n"
     - name: create-certmanager-resources
       image: "{{ .Values.helperImages.kubectl.repository }}:{{ .Values.helperImages.kubectl.tag }}"
       imagePullPolicy: "{{ .Values.helperImages.kubectl.pullPolicy }}"
@@ -263,13 +284,24 @@ mongodb:
       - |
         export HOSTNAME=$(hostname)
         {{- if .Values.tls.enabled }}
-        /bin/mongodb_exporter --collector.diagnosticdata --collector.replicasetstatus --compatible-mode --mongodb.direct-connect --mongodb.global-conn-pool --web.listen-address ":9216" --mongodb.uri "mongodb://$MONGODB_ROOT_USER:$(echo $MONGODB_ROOT_PASSWORD | sed -r "s/@/%40/g;s/:/%3A/g")@${HOSTNAME}.mongodb-headless.nvsentinel.svc.cluster.local:27017/admin?tls=true&tlsCertificateKeyFile=/certs/mongodb.pem&tlsCAFile=/certs/mongodb-ca-cert&authMechanism=SCRAM-SHA-256&connectTimeoutMS=30000&serverSelectionTimeoutMS=30000"
+        /bin/mongodb_exporter --collector.diagnosticdata --collector.replicasetstatus --compatible-mode --mongodb.direct-connect --mongodb.global-conn-pool --web.listen-address ":9216" --mongodb.uri "mongodb://$MONGODB_ROOT_USER:$(echo $MONGODB_ROOT_PASSWORD | sed -r "s/@/%40/g;s/:/%3A/g")@${HOSTNAME}.mongodb-headless.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}:27017/admin?tls=true&tlsCertificateKeyFile=/certs/mongodb.pem&tlsCAFile=/certs/mongodb-ca-cert&authMechanism=SCRAM-SHA-256&connectTimeoutMS=30000&serverSelectionTimeoutMS=30000"
         {{- else }}
-        /bin/mongodb_exporter --collector.diagnosticdata --collector.replicasetstatus --compatible-mode --mongodb.direct-connect --mongodb.global-conn-pool --web.listen-address ":9216" --mongodb.uri "mongodb://$MONGODB_ROOT_USER:$(echo $MONGODB_ROOT_PASSWORD | sed -r "s/@/%40/g;s/:/%3A/g")@${HOSTNAME}.mongodb-headless.nvsentinel.svc.cluster.local:27017/admin?authMechanism=SCRAM-SHA-256&connectTimeoutMS=30000&serverSelectionTimeoutMS=30000"
+        /bin/mongodb_exporter --collector.diagnosticdata --collector.replicasetstatus --compatible-mode --mongodb.direct-connect --mongodb.global-conn-pool --web.listen-address ":9216" --mongodb.uri "mongodb://$MONGODB_ROOT_USER:$(echo $MONGODB_ROOT_PASSWORD | sed -r "s/@/%40/g;s/:/%3A/g")@${HOSTNAME}.mongodb-headless.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}:27017/admin?authMechanism=SCRAM-SHA-256&connectTimeoutMS=30000&serverSelectionTimeoutMS=30000"
         {{- end }}
 # =============================================================================
 # Percona MongoDB Operator Configuration (used when usePerconaOperator=true)
 # =============================================================================
+
+# The operator version you intend to run, which is also crVersion and the init
+# image tag. This ASSERTS, it does not set: Helm resolves subchart values before
+# templates run, so set the three below as usual and set this to match. A render
+# that disagrees fails, which is what catches a partial edit. Empty disables the
+# assertion. Does not cover mongod: different version line, and the certified
+# pairing is only published at check.percona.com.
+psmdbVersion: ""
+# Also check the DEPLOYED crVersion from the bootstrap Job, which the render
+# cannot see. Off by default: grants the Job `get` on perconaservermongodbs.
+validateDeployedCrVersion: false
 psmdb-operator:
   nodeSelector: {}
   tolerations: []
@@ -281,12 +313,18 @@ psmdb-db:
       name: rs0
       size: 3
       # Must match mongodb-store.oplogSizeMB. The operator merges this into
-      # mongod.conf. Overriding this block replaces the whole string.
+      # mongod.conf. Overriding this block replaces the whole string; on an
+      # IPv6 cluster, a custom string must also set net.ipv6: true.
+      # global.ipv6.enabled adds net.ipv6 here.
       configuration: |
         replication:
           oplogSizeMB: 990
         setParameter:
           authenticationMechanisms: "MONGODB-X509,SCRAM-SHA-256,SCRAM-SHA-1"
+        {{- if eq (toString (dig "ipv6" "enabled" false (.Values.global | default dict))) "true" }}
+        net:
+          ipv6: true
+        {{- end }}
       replsetOverrides:
         mongodb-rs0-0:
           priority: 3 # Preferred primary
