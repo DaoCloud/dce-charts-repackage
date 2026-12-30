@@ -7,7 +7,7 @@ NVSentinel 是 NVIDIA 开源的 Kubernetes 原生 GPU 集群健康检测与自�
 - **四档渐进式处置模型**：通过 `nvsentinel.global.actionScope` 一键控制启用范围，默认保守开启「仅检测告警（`detect-only`）」。
 - **Kpanda 图形表单精简 Schema**：[values.schema.json](./values.schema.json) 暴露 22 个核心业务配置项并支持条件显隐联动；底层基础配置保留在 `values.yaml` 中供 YAML 视图调整。
 - **渲染期防错拦截**：在 Helm 模板阶段提前拦截会导致 Pod CrashLoop 或误杀业务的跨字段配置冲突。
-- **DCE 开箱即用与离线支持**：内置 `gpu-health-recorder`（`0.1.0-rc.3`，默认启用，自动继承内置/外部 MongoDB 连接与证书配置），默认适配宿主机 NVIDIA 驱动、Percona MongoDB 单副本、通用裸金属重启提供器，并内置 `.relok8s-images.yaml`（46 条镜像规则）与 `*.m.daocloud.io` 镜像代理。
+- **DCE 开箱即用与离线支持**：内置 `gpu-health-recorder`（`0.1.0-rc.3`，默认关闭、按需开启，开启后自动继承内置/外部 MongoDB 连接与证书配置），默认适配宿主机 NVIDIA 驱动、Percona MongoDB 单副本、通用裸金属重启提供器，并内置 `.relok8s-images.yaml`（46 条镜像规则）与 `*.m.daocloud.io` 镜像代理。
 
 ---
 
@@ -34,7 +34,7 @@ NVSentinel 是 NVIDIA 开源的 Kubernetes 原生 GPU 集群健康检测与自�
 
 | 档位取值 | 表单名称 | 自动部署的组件 | 平台行为 |
 |---|---|---|---|
-| `detect-only`（默认） | Detect & Alert Only | 检测组件 + `platform-connectors` + `labeler` + `metadata-collector` + `mongodb-store` + `gpu-health-recorder` | 仅检测、记录故障并更新 Node Condition，不干预调度和业务 |
+| `detect-only`（默认） | Detect & Alert Only | 检测组件 + `platform-connectors` + `labeler` + `metadata-collector` + `mongodb-store`（可选开启 `gpu-health-recorder`） | 仅检测、记录故障并更新 Node Condition，不干预调度和业务 |
 | `quarantine` | Detect + Quarantine | 以上 + `fault-quarantine` | 对符合策略的致命故障自动隔离（`cordon`）节点，停止调度新任务 |
 | `drain` | Detect + Quarantine + Drain | 以上 + `node-drainer` | 隔离后按排空策略处理节点上的 Pod |
 | `remediate` | Full Automation (Remediation) | 以上 + `fault-remediation` + `janitor` + `janitor-provider`（开启验证时额外加 `lifecycle-manager`） | 排空后自动执行单卡重置（`GPUReset`）或整机重启（`RebootNode`），可选修复后 DCGM 诊断 |
@@ -104,7 +104,7 @@ NVSentinel 是 NVIDIA 开源的 Kubernetes 原生 GPU 集群健康检测与自�
 
 | Values 路径 | 默认值 | 使用场景 |
 |---|---|---|
-| `nvsentinel.global.gpuHealthRecorder.enabled` | `true` | 是否随 NVSentinel 一同部署内置的 `gpu-health-recorder` 服务 |
+| `nvsentinel.global.gpuHealthRecorder.enabled` | `false` | 是否随 NVSentinel 一同部署内置的 `gpu-health-recorder` 服务（默认关闭，按需开启） |
 | `nvsentinel.labeler.assumeDriverInstalled` | `true` | 宿主机装驱动保持 `true`；使用 GPU Operator 驱动容器时改为 `false` |
 | `nvsentinel.janitor.config.controllers.gpuReset.resetJob.hostDriverRootPath` | `"/"` | 单卡 GPU 重置的宿主机驱动根路径；宿主机装驱动保持 `"/"`，GPU Operator 驱动容器改为 `"/run/nvidia/driver"` |
 | `nvsentinel.janitor.config.controllers.gpuReset.resetJob.runtimeClassName` | `"nvidia"` | 启用 `global.gpuDraEnabled: true`（DRA 模式）或节点无 `nvidia` RuntimeClass 时需设为 `""` |
