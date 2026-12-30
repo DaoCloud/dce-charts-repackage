@@ -222,7 +222,7 @@ bash "${SCRIPT_DIR}/patches/apply_repackage_patches.sh" charts/nvsentinel
 # chart-override-check and direct subchart overrides stay consistent.
 yq -i '
   .global.mongodbStore.enabled = true |
-  .global.gpuHealthRecorder.enabled = true |
+  .global.gpuHealthRecorder.enabled = false |
   .global.actionScope = "detect-only" |
   .global.remediationMode = "single-gpu" |
   .global.postRemediationValidation.enabled = false
@@ -245,7 +245,7 @@ yq -i '
 # MongoDB, and generic reboot provider).
 yq -i '
   .nvsentinel.global.mongodbStore.enabled = true |
-  .nvsentinel.global.gpuHealthRecorder.enabled = true |
+  .nvsentinel.global.gpuHealthRecorder.enabled = false |
   .nvsentinel.global.actionScope = "detect-only" |
   .nvsentinel.global.remediationMode = "single-gpu" |
   .nvsentinel.global.postRemediationValidation.enabled = false |
