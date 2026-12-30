@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.faultRemediationEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -31,8 +32,14 @@ data:
     [template]
     mountPath = "/etc/config"
     
+    {{- $remediationMode := include "nvsentinel.repackage.remediationMode" . }}
+    {{- $useGpuReset := eq $remediationMode "single-gpu" }}
     # Multi-template remediation configuration
-    {{- range $actionName, $config := .Values.maintenance.actions }}
+    {{- range $actionName, $rawConfig := .Values.maintenance.actions }}
+    {{- $config := $rawConfig }}
+    {{- if and $useGpuReset (eq $actionName "COMPONENT_RESET") (eq $rawConfig.kind "RebootNode") }}
+      {{- $config = dict "apiGroup" "janitor.dgxc.nvidia.com" "version" "v1alpha1" "kind" "GPUReset" "scope" "Cluster" "completeConditionType" "Complete" "templateFileName" "gpureset-template.yaml" "equivalenceGroup" "reset" "impactedEntityScope" "GPU_UUID" "supersedingEquivalenceGroups" (list "restart") }}
+    {{- end }}
     [remediationActions.{{ $actionName | quote }}]
     apiGroup = {{ $config.apiGroup | quote }}
     version = {{ $config.version | quote }}
@@ -66,7 +73,27 @@ data:
   {{- end }}
   {{- end }}
 
+  {{- if and $useGpuReset (not (hasKey (.Values.maintenance.templates | default dict) "gpureset-template.yaml")) }}
+  gpureset-template.yaml: |
+    apiVersion: {{ "{{ .ApiGroup }}/{{ .Version }}" }}
+    kind: GPUReset
+    metadata:
+      name: {{ "maintenance-{{ .HealthEvent.NodeName }}-{{ .HealthEventID }}" }}
+      labels:
+        app.kubernetes.io/managed-by: nvsentinel
+      annotations:
+        nvsentinel.nvidia.com/trace-id: "{{ "{{ .TraceID }}" }}"
+        nvsentinel.nvidia.com/span-id: "{{ "{{ .SpanID }}" }}"
+        nvsentinel.nvidia.com/ttl: "336h"
+    spec:
+      nodeName: {{ "{{ .HealthEvent.NodeName }}" }}
+      selector:
+        uuids:
+          - {{ "{{ .ImpactedEntityScopeValue }}" }}
+  {{- end }}
+
   {{- if .Values.logCollector.enabled }}
   log-collector-job.yaml: |
     {{- tpl (.Files.Get "files/log-collector-job.yaml") . | nindent 4 }}
   {{- end }}
+{{- end }}

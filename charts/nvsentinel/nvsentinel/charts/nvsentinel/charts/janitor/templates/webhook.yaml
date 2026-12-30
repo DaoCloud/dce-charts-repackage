@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.janitorEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -29,7 +30,7 @@ spec:
     - {{ include "janitor.fullname" . }}
     - {{ include "janitor.fullname" . }}.{{ .Release.Namespace }}
     - {{ include "janitor.fullname" . }}.{{ .Release.Namespace }}.svc
-    - {{ include "janitor.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local
+    - {{ include "janitor.fullname" . }}.{{ .Release.Namespace }}.svc.{{ (.Values.global).clusterDomain | default "cluster.local" }}
   issuerRef:
     name: {{ .Values.webhook.certIssuer | default "selfsigned-issuer" }}
     kind: Issuer
@@ -144,3 +145,4 @@ webhooks:
     sideEffects: None
     failurePolicy: Fail
     timeoutSeconds: 10
+{{- end }}

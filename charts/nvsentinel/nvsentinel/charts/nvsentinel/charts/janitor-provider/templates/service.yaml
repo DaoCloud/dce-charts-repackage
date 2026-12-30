@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.janitorProviderEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -28,3 +29,4 @@ spec:
     - name: metrics
       port: {{ ((.Values.global).metricsPort) | default 2112 }}
       targetPort: {{ ((.Values.global).metricsPort) | default 2112 }}
+{{- end }}

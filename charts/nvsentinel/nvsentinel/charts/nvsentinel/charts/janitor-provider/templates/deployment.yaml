@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.janitorProviderEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -81,6 +82,8 @@ spec:
                   fieldPath: metadata.name
             - name: JANITOR_PROVIDER_PORT
               value: {{ .Values.service.port | default 50051 | quote }}
+            - name: LOG_LEVEL
+              value: "{{ .Values.logLevel }}"
             {{- if .Values.global.auditLogging.enabled }}
             {{- include "nvsentinel.auditLogging.envVars" . | nindent 12 }}
             {{- end }}
@@ -105,6 +108,13 @@ spec:
             - name: GENERIC_REBOOT_IMAGE_PULL_SECRETS
               value: {{ .Values.csp.generic.imagePullSecrets | quote }}
             {{- end }}
+            {{- end }}
+            {{- if eq (lower (.Values.csp.provider | default "kind")) "label" }}
+            # Label provider environment variables (key=value specs)
+            - name: LABEL_REBOOT_KEY
+              value: {{ ((.Values.csp.label).rebootKey) | default "nke.nvidia.com/reboot=requested-by-nvsentinel" | quote }}
+            - name: LABEL_TERMINATE_KEY
+              value: {{ ((.Values.csp.label).terminateKey) | default "nke.nvidia.com/terminate=requested-by-nvsentinel" | quote }}
             {{- end }}
             {{- if eq (.Values.csp.provider | default "kind") "aws" }}
             # AWS-specific environment variables
@@ -199,6 +209,20 @@ spec:
                    volume are injected by lambda-pod-identity-webhook, keyed off
                    the ServiceAccount annotation, so nothing is declared here. */}}
             {{- end }}
+            {{- if eq (lower (.Values.csp.provider | default "kind")) "akamai" }}
+            # Akamai-specific environment variables
+            {{- if .Values.csp.akamai.apiEndpoint }}
+            # Validated in code against a fixed host allowlist, an unapproved
+            # host fails at startup rather than on the first remediation.
+            - name: AKAMAI_API_ENDPOINT
+              value: {{ .Values.csp.akamai.apiEndpoint | quote }}
+            {{- end }}
+            - name: LINODE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "csp.akamai.apiTokenSecretRef.name must be set when csp.provider=akamai" .Values.csp.akamai.apiTokenSecretRef.name }}
+                  key: {{ .Values.csp.akamai.apiTokenSecretRef.key | default "LINODE_TOKEN" }}
+            {{- end }}
             {{- if .Values.tls.enabled }}
             - name: TLS_CERT_PATH
               value: "{{ .Values.tls.certDir }}/tls.crt"
@@ -270,3 +294,4 @@ spec:
       {{- with (((.Values.global).systemPriorityClassName) | default .Values.priorityClassName) }}
       priorityClassName: {{ . | quote }}
       {{- end }}
+{{- end }}

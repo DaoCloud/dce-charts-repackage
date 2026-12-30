@@ -1,6 +1,7 @@
 # Values of nested subcharts are promoted into the wrapper values.yaml by
-# custom.sh so that charts-syncer can relocate their images. The override
-# check only reads the direct subchart's values.yaml, so skip those keys.
+# custom.sh so that charts-syncer can relocate their images and expose DCE
+# schema fields. The override check only reads the direct subchart's
+# values.yaml, so skip those nested subchart keys.
 nvsentinel:
   - "csp-health-monitor"
   - "event-exporter"
@@ -18,6 +19,7 @@ nvsentinel:
   - "mongodb-store"
   - "nic-health-monitor"
   - "node-drainer"
+  - "nvcre-certification-monitor"
   - "postgresql/image"
   - "postgresql/metrics"
   - "postgresql/volumePermissions"

@@ -1,0 +1,75 @@
+{{/*
+Render-time safety validations mirroring the GPU Fault Protection prototype v3
+and preventing runtime Pod CrashLoops caused by cross-field misconfiguration.
+*/}}
+{{- $global := .Values.global | default dict -}}
+{{- $scope := include "nvsentinel.repackage.actionScope" . -}}
+{{- $remediationMode := include "nvsentinel.repackage.remediationMode" . -}}
+
+{{/* 1. At least one detection source must be enabled when actionScope is used */}}
+{{- if $scope -}}
+  {{- $gpuOn := ($global.gpuHealthMonitor | default dict).enabled -}}
+  {{- $syslogOn := ($global.syslogHealthMonitor | default dict).enabled -}}
+  {{- $nicOn := ($global.nicHealthMonitor | default dict).enabled -}}
+  {{- $k8sObjOn := ($global.kubernetesObjectMonitor | default dict).enabled -}}
+  {{- if not (or $gpuOn $syslogOn $nicOn $k8sObjOn) -}}
+    {{- fail "At least one health detection source must be enabled (gpuHealthMonitor, syslogHealthMonitor, nicHealthMonitor, or kubernetesObjectMonitor)." -}}
+  {{- end -}}
+{{- end -}}
+
+{{/* 2. syslog-health-monitor crashes at startup if enabledChecks is empty (main.go:312) */}}
+{{- if ($global.syslogHealthMonitor | default dict).enabled -}}
+  {{- $syslog := index .Values "syslog-health-monitor" | default dict -}}
+  {{- $checks := $syslog.enabledChecks | default list -}}
+  {{- if eq (len $checks) 0 -}}
+    {{- fail "syslog-health-monitor.enabledChecks must contain at least one check when global.syslogHealthMonitor.enabled is true (otherwise syslog-health-monitor exits with 'no checks defined in the config file')." -}}
+  {{- end -}}
+{{- end -}}
+
+{{/* 3. fault-quarantine crashes at startup if circuitBreaker is enabled with all bounds == 0 (breaker/types.go:172) */}}
+{{- if include "nvsentinel.repackage.faultQuarantineEnabled" . -}}
+  {{- $fq := index .Values "fault-quarantine" | default dict -}}
+  {{- $cb := $fq.circuitBreaker | default dict -}}
+  {{- $cbEnabled := true -}}
+  {{- if hasKey $cb "enabled" -}}
+    {{- $cbEnabled = $cb.enabled -}}
+  {{- end -}}
+  {{- if $cbEnabled -}}
+    {{- $pct := int ($cb.percentage | default 0) -}}
+    {{- $maxNodes := int ($cb.maxNodes | default 0) -}}
+    {{- $maxCordoned := int ($cb.maxCordonedNodes | default 0) -}}
+    {{- $maxCordonedPct := int ($cb.maxCordonedPercentage | default 0) -}}
+    {{- if and (le $pct 0) (le $maxNodes 0) (le $maxCordoned 0) (le $maxCordonedPct 0) -}}
+      {{- fail "fault-quarantine.circuitBreaker is enabled, so at least one threshold (percentage, maxNodes, maxCordonedNodes, or maxCordonedPercentage) must be greater than 0; otherwise disable circuitBreaker.enabled." -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
+{{/* 4. Validate node-drainer.defaultDrainMode when set */}}
+{{- $nd := index .Values "node-drainer" | default dict -}}
+{{- if $nd.defaultDrainMode -}}
+  {{- if not (has $nd.defaultDrainMode (list "AllowCompletion" "Immediate" "DeleteAfterTimeout")) -}}
+    {{- fail (printf "node-drainer.defaultDrainMode must be AllowCompletion, Immediate, or DeleteAfterTimeout; got %q" $nd.defaultDrainMode) -}}
+  {{- end -}}
+{{- end -}}
+
+{{/* 5. Prevent partialDrainEnabled=true when COMPONENT_RESET maps to RebootNode (node-reboot mode) */}}
+{{- if and (include "nvsentinel.repackage.faultRemediationEnabled" .) (include "nvsentinel.repackage.nodeDrainerEnabled" .) (eq $remediationMode "node-reboot") -}}
+  {{- $fr := index .Values "fault-remediation" | default dict -}}
+  {{- $actions := (($fr.maintenance | default dict).actions | default dict) -}}
+  {{- $compResetKind := ((index $actions "COMPONENT_RESET" | default dict).kind | default "RebootNode") -}}
+  {{- if eq $compResetKind "RebootNode" -}}
+    {{- $ndPartial := trim (include "nvsentinel.repackage.partialDrainEnabled" (dict "global" $global "local" $nd.partialDrainEnabled)) -}}
+    {{- if eq $ndPartial "true" -}}
+      {{- fail "partialDrainEnabled=true cannot be combined with global.remediationMode=node-reboot (COMPONENT_RESET maps to RebootNode, so non-drained Pods on other GPUs would be interrupted). Use global.remediationMode=single-gpu or set partialDrainEnabled=false." -}}
+    {{- end -}}
+    {{- if include "nvsentinel.repackage.postValidationEnabled" . -}}
+      {{- $fq := index .Values "fault-quarantine" | default dict -}}
+      {{- $fqVal := $fq.validation | default dict -}}
+      {{- $fqPartial := trim (include "nvsentinel.repackage.partialDrainEnabled" (dict "global" $global "local" $fqVal.partialDrainEnabled)) -}}
+      {{- if eq $fqPartial "true" -}}
+        {{- fail "fault-quarantine.validation.partialDrainEnabled=true cannot be combined with global.remediationMode=node-reboot (COMPONENT_RESET maps to RebootNode). Set partialDrainEnabled=false or use global.remediationMode=single-gpu." -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}

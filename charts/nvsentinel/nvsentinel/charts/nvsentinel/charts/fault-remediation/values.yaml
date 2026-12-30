@@ -20,7 +20,7 @@ clientCertMountPath: /etc/ssl/client-certs
 image:
   repository: ghcr.m.daocloud.io/nvidia/nvsentinel/fault-remediation
   pullPolicy: IfNotPresent
-  tag: "v1.22.0"
+  tag: "v1.31.0"
 resources:
   limits:
     cpu: "200m"
@@ -133,7 +133,9 @@ maintenance:
 # one attempt and no retry, 3 allows two retries after the first attempt.
 # Once the cap is reached the node is labelled remediation-failed and left for an operator,
 # which stops the remediation loops described in issue #1543.
-# The counter is reset when the node leaves quarantine.
+# The counter is reset when the node returns to service. With post-remediation validation,
+# that is when validation releases the node: a fault found during validation continues the
+# count. Cancelling the quarantine resets it.
 # 0 (default) disables the cap and preserves the previous unlimited behavior.
 maxRemediationAttempts: 0
 # Retry configuration for maintenance resource updates
@@ -152,7 +154,7 @@ logCollector:
     repository: ghcr.m.daocloud.io/nvidia/nvsentinel/log-collector
     # tag: latest  # Optional: Override global.image.tag for log-collector
     pullPolicy: IfNotPresent
-    tag: v1.22.0
+    tag: v1.31.0
   # HTTP endpoint where collected logs will be uploaded
   uploadURL: "http://nvsentinel-incluster-file-server.nvsentinel.svc.cluster.local/upload"
   # Comma-separated list of namespaces where GPU operator components run (for collecting GPU operator logs)

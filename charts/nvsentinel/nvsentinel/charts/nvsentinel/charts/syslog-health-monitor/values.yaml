@@ -15,7 +15,7 @@
 image:
   repository: ghcr.m.daocloud.io/nvidia/nvsentinel/syslog-health-monitor
   pullPolicy: IfNotPresent
-  tag: "v1.22.0"
+  tag: "v1.31.0"
 podAnnotations: {}
 resources:
   limits:
@@ -42,8 +42,19 @@ affinity: {}
 # Pod priority for this component. Overridden by the matching global when that is set.
 priorityClassName: ""
 tolerations: []
-# Customize this if your journal is stored in a non-standard location
+# Customize this if your journal is stored in a non-standard location.
+# This is the directory that contains the journal/ directory, not the journal
+# directory itself: it is mounted at /nvsentinel/var/log and the monitor reads
+# /nvsentinel/var/log/journal/.
 journalHostPath: /var/log
+# The journal directory itself (e.g. /var/log/journal). When set, only this
+# directory is mounted, directly where the monitor reads it, and
+# journalHostPath is ignored. Use it where the parent directory cannot be
+# mounted as-is, e.g. under a vcluster syncer, which rewrites a hostPath of
+# exactly /var/log to a per-tenant directory. The directory must exist on every
+# node (the volume is type Directory), so only set this where the journal is
+# persistent. Regular mode only; kata mode always mounts /var/log/journal.
+journalDirectoryHostPath: ""
 # How far back to scan the journal after a reboot (e.g. 30m, 1h).
 # Entries older than this window are skipped to avoid re-processing
 # ancient XIDs that may have already been manually remediated.
@@ -95,3 +106,17 @@ cancellations:
       # XID 162 (PSHC re-engaged) implies recovery from XID 163 (PSHC disengaged).
       - onErrorCode: "162"
         cancelErrorCodes: ["163"]
+# DaemonSet rolling update strategy. Shared by both generated DaemonSet variants,
+# syslog-health-monitor-regular and syslog-health-monitor-kata.
+# type: RollingUpdate or OnDelete. rollingUpdate is only rendered for RollingUpdate.
+# maxUnavailable counts pods stranded on unreachable nodes as well, so a cluster with
+# many nodes down for service may need it raised or the rollout cannot start.
+# Example, absolute count instead of a percentage:
+#   updateStrategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 34}}
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 5%
+# Where health events go: socket (the node-local platform connector, default) or
+# deployment (the deployment platform connector; needs platformConnector.deployment.enabled).
+publishTo: socket

@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.janitorEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -76,6 +77,8 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            - name: LOG_LEVEL
+              value: "{{ .Values.logLevel }}"
             {{- if .Values.global.auditLogging.enabled }}
             {{- include "nvsentinel.auditLogging.envVars" . | nindent 12 }}
             {{- end }}
@@ -184,3 +187,4 @@ spec:
       {{- with (((.Values.global).systemPriorityClassName) | default .Values.priorityClassName) }}
       priorityClassName: {{ . | quote }}
       {{- end }}
+{{- end }}

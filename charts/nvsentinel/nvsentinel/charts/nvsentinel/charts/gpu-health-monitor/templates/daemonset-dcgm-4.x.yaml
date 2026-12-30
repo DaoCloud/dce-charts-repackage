@@ -19,9 +19,11 @@ metadata:
     {{- include "gpu-health-monitor.labels" . | nindent 4 }}
 spec:
   updateStrategy:
-    type: RollingUpdate
+    type: {{ .Values.updateStrategy.type }}
+    {{- if eq .Values.updateStrategy.type "RollingUpdate" }}
     rollingUpdate:
-      maxUnavailable: 5%
+      maxUnavailable: {{ .Values.updateStrategy.rollingUpdate.maxUnavailable }}
+    {{- end }}
   selector:
     matchLabels:
       {{- include "gpu-health-monitor.selectorLabels" . | nindent 6 }}
@@ -39,6 +41,10 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if include "gpu-health-monitor.dcgmStartupGateEnabled" . }}
+      initContainers:
+        {{- include "gpu-health-monitor.dcgmStartupGate" (dict "root" . "dcgmVersion" "4.x") | nindent 8 }}
+      {{- end }}
       containers:
         - name: {{ .Chart.Name }}
           command: ["gpu_health_monitor"]
@@ -53,6 +59,8 @@ spec:
             - {{ include "gpu-health-monitor.dcgmCliMode" . | quote }}
             - --port
             - "{{ .Values.global.metricsPort }}"
+            - --metrics-addr
+            - {{ include "gpu-health-monitor.metricsAddress" . | quote }}
             - --verbose
             - {{ .Values.verbose | quote }}
             - --state-file
@@ -103,6 +111,9 @@ spec:
             {{- if include "gpu-health-monitor.pcAuth.enabled" . }}
             {{- include "gpu-health-monitor.pcAuth.volumeMount" . | nindent 12 }}
             {{- end }}
+            {{- with include "gpu-health-monitor.publish.volumeMounts" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           env:
             - name: NODE_NAME
               valueFrom:
@@ -114,6 +125,9 @@ spec:
                  only names its own node, so it needs no cross-node allowlisting. */}}
             - name: PLATFORM_CONNECTOR_TOKEN_PATH
               value: {{ include "gpu-health-monitor.pcAuth.tokenPath" . | quote }}
+            {{- end }}
+            {{- with include "gpu-health-monitor.publish.envVars" . }}
+            {{- . | nindent 12 }}
             {{- end }}
       volumes:
         - name: config-vol
@@ -130,6 +144,9 @@ spec:
             type: DirectoryOrCreate
         {{- if include "gpu-health-monitor.pcAuth.enabled" . }}
         {{- include "gpu-health-monitor.pcAuth.volume" . | nindent 8 }}
+        {{- end }}
+        {{- with include "gpu-health-monitor.publish.volumes" . }}
+        {{- . | nindent 8 }}
         {{- end }}
         {{- if .Values.additionalHostVolumes }}
         {{ toYaml .Values.additionalHostVolumes | nindent 8 }}
@@ -148,9 +165,9 @@ spec:
         {{- with (.Values.global.nodeSelector | default .Values.nodeSelector) }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-      {{- with (.Values.global.affinity | default .Values.affinity) }}
+      {{- with include "gpu-health-monitor.affinity" . }}
       affinity:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       {{- with (.Values.global.tolerations | default .Values.tolerations) }}
       tolerations:

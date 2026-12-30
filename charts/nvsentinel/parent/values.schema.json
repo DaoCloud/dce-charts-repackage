@@ -1,0 +1,316 @@
+{
+  "$schema": "http://json-schema.org/schema#",
+  "type": "object",
+  "required": ["nvsentinel"],
+  "properties": {
+    "nvsentinel": {
+      "title": "NVSentinel",
+      "type": "object",
+      "properties": {
+        "global": {
+          "title": "Core Protection Settings",
+          "type": "object",
+          "properties": {
+            "actionScope": {
+              "title": "Automation Scope",
+              "description": "How far NVSentinel automates GPU fault handling. Lowering scope will not auto-uncordon nodes already under remediation.",
+              "type": "string",
+              "default": "detect-only",
+              "enum": ["detect-only", "quarantine", "drain", "remediate"],
+              "enumNames": [
+                "Detect & Alert Only",
+                "Detect + Quarantine",
+                "Detect + Quarantine + Drain",
+                "Full Automation (Remediation)"
+              ],
+              "ui:widget": "RadioWidget"
+            },
+            "gpuHealthMonitor": {
+              "title": "GPU Health Monitor",
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "title": "Enable",
+                  "description": "Monitor GPU memory ECC, PCIe, and NVLink health via DCGM.",
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            },
+            "syslogHealthMonitor": {
+              "title": "Syslog Monitor",
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "title": "Enable",
+                  "description": "Detect XID, SXID, and GPU Fallen Off Bus errors from kernel logs.",
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            },
+            "nicHealthMonitor": {
+              "title": "NIC Health Monitor",
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "title": "Enable",
+                  "description": "Actively check InfiniBand / RoCE port, link state, and error counters.",
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            },
+            "kubernetesObjectMonitor": {
+              "title": "K8s Object Monitor",
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "title": "Enable",
+                  "description": "Detect nodes continuously NotReady > 2h. Bare-metal nodes require manual handling.",
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            },
+            "remediationMode": {
+              "title": "Remediation Mode",
+              "description": "Single-GPU Reset uses GPUReset + partial drain when supported; Node Reboot always reboots the entire node.",
+              "type": "string",
+              "default": "single-gpu",
+              "enum": ["single-gpu", "node-reboot"],
+              "enumNames": [
+                "Single-GPU Reset First",
+                "Node Reboot"
+              ],
+              "ui:widget": "RadioWidget",
+              "ui:hidden": "{{ rootFormData.nvsentinel?.global?.actionScope !== 'remediate' }}"
+            },
+            "postRemediationValidation": {
+              "title": "Post-Repair Validation",
+              "type": "object",
+              "ui:hidden": "{{ rootFormData.nvsentinel?.global?.actionScope !== 'remediate' }}",
+              "properties": {
+                "enabled": {
+                  "title": "Enable",
+                  "description": "Run GPU diagnostics (dcgmi diag) via lifecycle-manager after node reboot before allowing scheduling again.",
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            }
+          }
+        },
+        "gpu-health-monitor": {
+          "title": "GPU Thermal Monitoring",
+          "type": "object",
+          "ui:hidden": "{{ !rootFormData.nvsentinel?.global?.gpuHealthMonitor?.enabled }}",
+          "properties": {
+            "dcgmFieldsMonitoring": {
+              "title": "Thermal Rules",
+              "type": "object",
+              "properties": {
+                "gpuTempLimitMonitoringEnabled": {
+                  "title": "Thermal Check",
+                  "description": "Monitor GPU thermal margin limits via DCGM.",
+                  "type": "boolean",
+                  "default": true
+                },
+                "gpuTempLimitStoreOnly": {
+                  "title": "Alert Only",
+                  "description": "Record overheat events as alerts without treating them as fatal faults.",
+                  "type": "boolean",
+                  "default": true,
+                  "ui:hidden": "{{ !parentFormData?.gpuTempLimitMonitoringEnabled }}"
+                }
+              }
+            }
+          }
+        },
+        "syslog-health-monitor": {
+          "title": "Syslog Detection Rules",
+          "type": "object",
+          "ui:hidden": "{{ !rootFormData.nvsentinel?.global?.syslogHealthMonitor?.enabled }}",
+          "properties": {
+            "enabledChecks": {
+              "title": "Check Items",
+              "description": "Select at least one check item while Syslog Monitor is enabled.",
+              "type": "array",
+              "uniqueItems": true,
+              "default": [
+                "SysLogsXIDError",
+                "SysLogsSXIDError",
+                "SysLogsGPUFallenOff"
+              ],
+              "items": {
+                "type": "string",
+                "enum": [
+                  "SysLogsXIDError",
+                  "SysLogsSXIDError",
+                  "SysLogsGPUFallenOff"
+                ],
+                "enumNames": [
+                  "XID Errors",
+                  "SXID Errors",
+                  "GPU Fallen Off Bus"
+                ]
+              }
+            }
+          }
+        },
+        "platformConnector": {
+          "title": "Event Deduplication",
+          "type": "object",
+          "properties": {
+            "dedup": {
+              "title": "Duplicate Suppression",
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "title": "Enable",
+                  "description": "Applies to Syslog XID/SXID only. Suppress repeated actions within 3 minutes while still recording events.",
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            }
+          }
+        },
+        "fault-quarantine": {
+          "title": "Quarantine & Circuit Breaker",
+          "type": "object",
+          "ui:hidden": "{{ rootFormData.nvsentinel?.global?.actionScope === 'detect-only' }}",
+          "properties": {
+            "builtinRuleToggles": {
+              "title": "Quarantine Policy",
+              "description": "Choose Auto Quarantine or Alert Only for fatal faults from each enabled source.",
+              "type": "object",
+              "properties": {
+                "gpu": {
+                  "title": "GPU Fatal Errors",
+                  "description": "Uncorrectable ECC, critical NVLink errors, etc.",
+                  "type": "string",
+                  "default": "warn",
+                  "enum": ["auto", "warn"],
+                  "enumNames": ["Auto Quarantine", "Alert Only"],
+                  "ui:widget": "RadioWidget",
+                  "ui:hidden": "{{ !rootFormData.nvsentinel?.global?.gpuHealthMonitor?.enabled }}"
+                },
+                "syslog": {
+                  "title": "Syslog Fatal Errors",
+                  "description": "Fatal XID / SXID errors, GPU Fallen Off Bus.",
+                  "type": "string",
+                  "default": "warn",
+                  "enum": ["auto", "warn"],
+                  "enumNames": ["Auto Quarantine", "Alert Only"],
+                  "ui:widget": "RadioWidget",
+                  "ui:hidden": "{{ !rootFormData.nvsentinel?.global?.syslogHealthMonitor?.enabled }}"
+                },
+                "nic": {
+                  "title": "NIC Fatal Errors",
+                  "description": "IB / RoCE link down and fatal port errors.",
+                  "type": "string",
+                  "default": "auto",
+                  "enum": ["auto", "warn"],
+                  "enumNames": ["Auto Quarantine", "Alert Only"],
+                  "ui:widget": "RadioWidget",
+                  "ui:hidden": "{{ !rootFormData.nvsentinel?.global?.nicHealthMonitor?.enabled }}"
+                },
+                "k8sObject": {
+                  "title": "K8s Node NotReady",
+                  "description": "Node continuously NotReady for over 2 hours.",
+                  "type": "string",
+                  "default": "auto",
+                  "enum": ["auto", "warn"],
+                  "enumNames": ["Auto Quarantine", "Alert Only"],
+                  "ui:widget": "RadioWidget",
+                  "ui:hidden": "{{ !rootFormData.nvsentinel?.global?.kubernetesObjectMonitor?.enabled }}"
+                }
+              }
+            },
+            "circuitBreaker": {
+              "title": "Circuit Breaker",
+              "description": "Pauses auto quarantine and uncordon when threshold is hit; 0 = unlimited (at least one > 0 when enabled).",
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "title": "Enable",
+                  "type": "boolean",
+                  "default": true
+                },
+                "maxCordonedNodes": {
+                  "title": "Max Cordoned Nodes",
+                  "description": "Maximum simultaneously cordoned nodes (0 = unlimited).",
+                  "type": "integer",
+                  "minimum": 0,
+                  "default": 0,
+                  "ui:hidden": "{{ !parentFormData?.enabled }}"
+                },
+                "percentage": {
+                  "title": "5-Min Limit (%)",
+                  "description": "Max percentage of GPU nodes cordoned within 5 minutes (0 = unlimited).",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "default": 50,
+                  "ui:hidden": "{{ !parentFormData?.enabled }}"
+                }
+              }
+            }
+          }
+        },
+        "node-drainer": {
+          "title": "Node Draining",
+          "type": "object",
+          "ui:hidden": "{{ ['detect-only', 'quarantine'].includes(rootFormData.nvsentinel?.global?.actionScope) }}",
+          "properties": {
+            "defaultDrainMode": {
+              "title": "Pod Handling Mode",
+              "description": "Wait waits indefinitely; Immediate or Timeout may interrupt running workloads.",
+              "type": "string",
+              "default": "AllowCompletion",
+              "enum": [
+                "AllowCompletion",
+                "Immediate",
+                "DeleteAfterTimeout"
+              ],
+              "enumNames": [
+                "Wait for Completion (AllowCompletion)",
+                "Immediate Eviction (Immediate)",
+                "Force Delete After Timeout (DeleteAfterTimeout)"
+              ]
+            },
+            "deleteAfterTimeoutMinutes": {
+              "title": "Timeout (Minutes)",
+              "description": "Measured from health event creation time; unfinished Pods are force-deleted after timeout.",
+              "type": "integer",
+              "minimum": 1,
+              "default": 60,
+              "ui:hidden": "{{ parentFormData?.defaultDrainMode !== 'DeleteAfterTimeout' }}"
+            },
+            "drainGPUPods": {
+              "title": "GPU Pods Only",
+              "description": "Evict all GPU Pods while keeping CPU-only Pods (full node reboot still interrupts all Pods).",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "fault-remediation": {
+          "title": "Remediation Limits",
+          "type": "object",
+          "ui:hidden": "{{ rootFormData.nvsentinel?.global?.actionScope !== 'remediate' }}",
+          "properties": {
+            "maxRemediationAttempts": {
+              "title": "Max Repair Attempts",
+              "description": "Cumulative attempts per remediation action before escalating to manual handling (0 = unlimited).",
+              "type": "integer",
+              "minimum": 0,
+              "default": 2
+            }
+          }
+        }
+      }
+    }
+  }
+}

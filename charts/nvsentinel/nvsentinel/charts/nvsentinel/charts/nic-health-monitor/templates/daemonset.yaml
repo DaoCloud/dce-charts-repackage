@@ -20,9 +20,11 @@ metadata:
     {{- include "nic-health-monitor.labels" . | nindent 4 }}
 spec:
   updateStrategy:
-    type: RollingUpdate
+    type: {{ .Values.updateStrategy.type }}
+    {{- if eq .Values.updateStrategy.type "RollingUpdate" }}
     rollingUpdate:
-      maxUnavailable: 5%
+      maxUnavailable: {{ .Values.updateStrategy.rollingUpdate.maxUnavailable }}
+    {{- end }}
   selector:
     matchLabels:
       {{- include "nic-health-monitor.selectorLabels" . | nindent 6 }}
@@ -38,6 +40,11 @@ spec:
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with ((.Values.global).seLinuxOptions) }}
+      securityContext:
+        seLinuxOptions:
+          {{- toYaml . | nindent 10 }}
       {{- end }}
       initContainers:
         # The state hostPath is created root-owned by the kubelet
@@ -95,6 +102,8 @@ spec:
             - "{{ .Values.global.metadataPath }}"
             - "--processing-strategy"
             - "{{ .Values.processingStrategy }}"
+            - "--poll-stall-deadline={{ .Values.pollStallDeadline }}"
+            - "--poll-stall-store-only={{ .Values.pollStallStoreOnly }}"
             - "--config"
             - "/etc/nic-health-monitor/config.toml"
             - "--state-file"
@@ -135,6 +144,9 @@ spec:
                   fieldPath: spec.nodeName
             - name: LOG_LEVEL
               value: "{{ .Values.logLevel }}"
+            {{- with include "nic-health-monitor.publish.envVars" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           volumeMounts:
             - name: var-run-vol
               mountPath: /var/run/
@@ -154,6 +166,9 @@ spec:
               readOnly: true
             {{- if include "nic-health-monitor.pcAuth.enabled" . }}
             {{- include "nic-health-monitor.pcAuth.volumeMount" . | nindent 12 }}
+            {{- end }}
+            {{- with include "nic-health-monitor.publish.volumeMounts" . }}
+            {{- . | nindent 12 }}
             {{- end }}
       volumes:
         - name: var-run-vol
@@ -181,6 +196,9 @@ spec:
             type: Directory
         {{- if include "nic-health-monitor.pcAuth.enabled" . }}
         {{- include "nic-health-monitor.pcAuth.volume" . | nindent 8 }}
+        {{- end }}
+        {{- with include "nic-health-monitor.publish.volumes" . }}
+        {{- . | nindent 8 }}
         {{- end }}
       nodeSelector:
         nvsentinel.dgxc.nvidia.com/driver.installed: "true"

@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.nodeDrainerEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -63,6 +64,12 @@ rules:
   - get
   - update
   - create
+- apiGroups:
+  - resource.k8s.io
+  resources:
+  - resourceclaims
+  verbs:
+  - get
 {{- if .Values.customDrain.enabled }}
 - apiGroups:
   - {{ .Values.customDrain.apiGroup | quote }}
@@ -77,4 +84,5 @@ rules:
   - update
   - patch
   - delete
+{{- end }}
 {{- end }}

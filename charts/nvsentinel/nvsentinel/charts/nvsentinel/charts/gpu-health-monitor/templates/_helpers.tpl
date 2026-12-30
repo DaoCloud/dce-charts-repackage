@@ -126,10 +126,18 @@ corresponding chart-local values.
 {{- end }}
 
 {{/*
-DCGM address for the selected source mode.
+DCGM address list for the selected source mode. The endpoint may be a
+comma-separated list of hosts (only one DCGM Service exists per cluster:
+nvidia-dcgm-dra in GPU Operator GPUCluster mode, nvidia-dcgm otherwise);
+the port is appended to each and the monitor tries them in order.
 */}}
 {{- define "gpu-health-monitor.dcgmAddr" -}}
-{{- printf "%s:%v" (include "gpu-health-monitor.dcgmEndpoint" .) (include "gpu-health-monitor.dcgmPort" .) }}
+{{- $port := include "gpu-health-monitor.dcgmPort" . -}}
+{{- $addrs := list -}}
+{{- range splitList "," (include "gpu-health-monitor.dcgmEndpoint" .) -}}
+{{- $addrs = append $addrs (printf "%s:%s" (trim .) $port) -}}
+{{- end -}}
+{{- join "," $addrs -}}
 {{- end }}
 
 {{/*
@@ -150,6 +158,86 @@ namespace. An endpoint override does not change this networking contract.
 {{- define "gpu-health-monitor.useHostNetworking" -}}
 {{- if or .Values.useHostNetworking (eq (include "gpu-health-monitor.dcgmMode" .) "external-hostengine") -}}true{{- end -}}
 {{- end }}
+
+{{/*
+Validate and render the optional DCGM startup gate. The gate cannot be used in
+embedded-mode because the main container is responsible for starting DCGM.
+*/}}
+{{- define "gpu-health-monitor.dcgmStartupGateEnabled" -}}
+{{- $enabled := .Values.dcgmConnectivity.startupGate.enabled -}}
+{{- if not (kindIs "bool" $enabled) -}}
+{{- fail (printf "gpu-health-monitor.dcgmConnectivity.startupGate.enabled must be a boolean, got %s %#v" (kindOf $enabled) $enabled) -}}
+{{- end -}}
+{{- if and $enabled (eq (include "gpu-health-monitor.dcgmMode" .) "embedded-mode") -}}
+{{- fail "gpu-health-monitor.dcgmConnectivity.startupGate.enabled cannot be true in embedded-mode because the main container starts DCGM" -}}
+{{- end -}}
+{{- if $enabled -}}true{{- end -}}
+{{- end }}
+
+{{- define "gpu-health-monitor.dcgmStartupGateRetryInterval" -}}
+{{- $interval := .Values.dcgmConnectivity.startupGate.retryIntervalSeconds -}}
+{{- if not (or (kindIs "float64" $interval) (kindIs "int" $interval) (kindIs "int64" $interval)) -}}
+{{- fail (printf "gpu-health-monitor.dcgmConnectivity.startupGate.retryIntervalSeconds must be a number, got %s %#v" (kindOf $interval) $interval) -}}
+{{- end -}}
+{{- if le (float64 $interval) 0.0 -}}
+{{- fail "gpu-health-monitor.dcgmConnectivity.startupGate.retryIntervalSeconds must be greater than zero" -}}
+{{- end -}}
+{{- $interval -}}
+{{- end }}
+
+{{- define "gpu-health-monitor.dcgmStartupGateConnectTimeout" -}}
+{{- $timeout := .Values.dcgmConnectivity.startupGate.connectTimeoutSeconds -}}
+{{- if not (or (kindIs "float64" $timeout) (kindIs "int" $timeout) (kindIs "int64" $timeout)) -}}
+{{- fail (printf "gpu-health-monitor.dcgmConnectivity.startupGate.connectTimeoutSeconds must be a number, got %s %#v" (kindOf $timeout) $timeout) -}}
+{{- end -}}
+{{- if le (float64 $timeout) 0.0 -}}
+{{- fail "gpu-health-monitor.dcgmConnectivity.startupGate.connectTimeoutSeconds must be greater than zero" -}}
+{{- end -}}
+{{- $timeout -}}
+{{- end }}
+
+{{- define "gpu-health-monitor.dcgmStartupGate" -}}
+{{- $root := .root -}}
+- name: wait-for-dcgm
+  command: ["gpu_health_monitor_wait_for_dcgm"]
+  args:
+    - --dcgm-addr
+    - {{ include "gpu-health-monitor.dcgmAddr" $root | quote }}
+    - --retry-interval-seconds
+    - {{ include "gpu-health-monitor.dcgmStartupGateRetryInterval" $root | quote }}
+    - --connect-timeout-seconds
+    - {{ include "gpu-health-monitor.dcgmStartupGateConnectTimeout" $root | quote }}
+  securityContext:
+    runAsUser: 0
+  image: "{{ $root.Values.image.repository }}:{{ $root.Values.image.tag | default (($root.Values.global).image).tag | default $root.Chart.AppVersion }}-dcgm-{{ .dcgmVersion }}"
+  imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+  resources:
+    {{- toYaml $root.Values.resources | nindent 4 }}
+{{- end }}
+
+{{/* Validate runtime connectivity debounce thresholds. */}}
+{{- define "gpu-health-monitor.dcgmConnectivityFailureThreshold" -}}
+{{- $threshold := .Values.dcgmConnectivity.runtimeDebounce.failureThreshold -}}
+{{- if not (or (kindIs "float64" $threshold) (kindIs "int" $threshold) (kindIs "int64" $threshold)) -}}
+{{- fail (printf "gpu-health-monitor.dcgmConnectivity.runtimeDebounce.failureThreshold must be an integer, got %s %#v" (kindOf $threshold) $threshold) -}}
+{{- end -}}
+{{- if or (lt (int $threshold) 1) (ne (float64 $threshold) (float64 (int $threshold))) -}}
+{{- fail "gpu-health-monitor.dcgmConnectivity.runtimeDebounce.failureThreshold must be an integer greater than or equal to 1" -}}
+{{- end -}}
+{{- int $threshold -}}
+{{- end }}
+
+{{- define "gpu-health-monitor.dcgmConnectivitySuccessThreshold" -}}
+{{- $threshold := .Values.dcgmConnectivity.runtimeDebounce.successThreshold -}}
+{{- if not (or (kindIs "float64" $threshold) (kindIs "int" $threshold) (kindIs "int64" $threshold)) -}}
+{{- fail (printf "gpu-health-monitor.dcgmConnectivity.runtimeDebounce.successThreshold must be an integer, got %s %#v" (kindOf $threshold) $threshold) -}}
+{{- end -}}
+{{- if or (lt (int $threshold) 1) (ne (float64 $threshold) (float64 (int $threshold))) -}}
+{{- fail "gpu-health-monitor.dcgmConnectivity.runtimeDebounce.successThreshold must be an integer greater than or equal to 1" -}}
+{{- end -}}
+{{- int $threshold -}}
+{{- end }}
+
 
 
 {{/*
@@ -232,4 +320,96 @@ the workload never starts and the reason is a long way from the values file.
 {{- fail (printf "global.platformConnectorAuth.tokenExpirationSeconds is %v, but Kubernetes rejects a projected token lifetime over 2^32 seconds." $v) -}}
 {{- end -}}
 {{- int64 $v -}}
+{{- end -}}
+
+{{/*
+Copies of the nvsentinel.publish.* and nvsentinel.pcDeployment.tlsMode helpers
+in distros/kubernetes/nvsentinel/templates/_helpers.tpl, renamed because Helm
+template names are global; this chart also renders standalone. Keep them in step.
+*/}}
+{{- define "gpu-health-monitor.publish.enabled" -}}
+{{- $v := .Values.publishTo | default "socket" -}}
+{{- if not (or (eq $v "socket") (eq $v "deployment")) -}}
+{{- fail (printf "gpu-health-monitor.publishTo must be \"socket\" or \"deployment\", got %q." $v) -}}
+{{- end -}}
+{{- if eq $v "deployment" -}}true{{- end -}}
+{{- end -}}
+
+{{- define "gpu-health-monitor.publish.tlsMode" -}}
+{{- $mode := (((((.Values.global).platformConnectorDeployment)).tls).mode) | default "required" -}}
+{{- if not (or (eq $mode "required") (eq $mode "insecureDevelopmentMode")) -}}
+{{- fail (printf "global.platformConnectorDeployment.tls.mode must be \"required\" or \"insecureDevelopmentMode\", got %q." $mode) -}}
+{{- end -}}
+{{- $mode -}}
+{{- end -}}
+
+{{- define "gpu-health-monitor.publish.envVars" -}}
+{{- if include "gpu-health-monitor.publish.enabled" . -}}
+- name: HEALTH_PUBLISH_TARGET
+  value: "platform-connector-deployment.{{ .Release.Namespace }}.svc.{{ (.Values.global).clusterDomain | default "cluster.local" }}:{{ ((((.Values.global).platformConnectorDeployment)).grpcPort) | default 50051 }}"
+- name: HEALTH_PUBLISH_TOKEN_PATH
+  value: {{ include "gpu-health-monitor.pcAuth.tokenPath" . | quote }}
+{{- if eq (include "gpu-health-monitor.publish.tlsMode" .) "required" }}
+- name: HEALTH_PUBLISH_TLS_CA_FILE
+  value: "/etc/nvsentinel/platform-connector-deployment-ca/ca.crt"
+{{- else }}
+- name: HEALTH_PUBLISH_INSECURE
+  value: "true"
+{{- end }}
+{{- end -}}
+{{- end -}}
+
+{{- define "gpu-health-monitor.publish.volumeMounts" -}}
+{{- if and (include "gpu-health-monitor.publish.enabled" .) (eq (include "gpu-health-monitor.publish.tlsMode" .) "required") -}}
+- name: platform-connector-deployment-ca
+  mountPath: /etc/nvsentinel/platform-connector-deployment-ca
+  readOnly: true
+{{- end -}}
+{{- end -}}
+
+{{- define "gpu-health-monitor.publish.volumes" -}}
+{{- if and (include "gpu-health-monitor.publish.enabled" .) (eq (include "gpu-health-monitor.publish.tlsMode" .) "required") -}}
+- name: platform-connector-deployment-ca
+  secret:
+    secretName: platform-connector-deployment-grpc-cert
+    items:
+      - key: ca.crt
+        path: ca.crt
+{{- end -}}
+{{- end -}}
+
+{{/*
+Pod affinity. In embedded-mode the pod runs its own DCGM hostengine and holds
+the GPUs open, so it gets the same required rule on the GPU Operator's
+nvidia.com/gpu.deploy.client label as metadata-collector.affinity: the pod
+runs when the label is "true" or absent, and leaves the node for any other
+value, such as "paused-for-driver-upgrade" or "paused-for-mig-change". A
+user-set affinity overrides this default and renders unchanged. See
+metadata-collector.affinity for the upstream sources, and keep the two helpers
+in step.
+
+The other modes reach DCGM over the network and hold no GPU handle, so they
+render the user's affinity unchanged.
+*/}}
+{{- define "gpu-health-monitor.affinity" -}}
+{{- $affinity := .Values.global.affinity | default .Values.affinity -}}
+{{- if and (eq (include "gpu-health-monitor.dcgmMode" .) "embedded-mode") (not $affinity) -}}
+{{- $affinity = dict "nodeAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" (dict "nodeSelectorTerms" (list
+  (dict "matchExpressions" (list (dict "key" "nvidia.com/gpu.deploy.client" "operator" "In" "values" (list "true"))))
+  (dict "matchExpressions" (list (dict "key" "nvidia.com/gpu.deploy.client" "operator" "DoesNotExist")))))) -}}
+{{- end -}}
+{{- with $affinity }}{{ toYaml . }}{{ end -}}
+{{- end -}}
+
+{{/*
+Bind address for the metrics server. global.ipv6.enabled turns the default
+"0.0.0.0" into "::"; any other explicit global.metricsAddress wins. See the
+IPv6 section in docs/configuration/README.md.
+*/}}
+{{- define "gpu-health-monitor.metricsAddress" -}}
+{{- $addr := .Values.global.metricsAddress | default "0.0.0.0" -}}
+{{- if and (eq (toString (dig "ipv6" "enabled" false (.Values.global | default dict))) "true") (eq $addr "0.0.0.0") -}}
+{{- $addr = "::" -}}
+{{- end -}}
+{{- $addr -}}
 {{- end -}}

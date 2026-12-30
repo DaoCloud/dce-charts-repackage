@@ -1,3 +1,4 @@
+{{- if include "nvsentinel.repackage.janitorEnabled" . }}
 # Copyright (c) 2025, NVIDIA CORPORATION.  All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,7 +16,7 @@
 {{- $inclusterFileServer := get $global "inclusterFileServer" | default dict }}
 {{- $defaultGPUResetUploadURL := "" }}
 {{- if get $inclusterFileServer "enabled" }}
-{{- $defaultGPUResetUploadURL = printf "http://%s-incluster-file-server.%s.svc.cluster.local/upload" .Release.Name .Release.Namespace }}
+{{- $defaultGPUResetUploadURL = printf "http://%s-incluster-file-server.%s.svc.%s/upload" .Release.Name .Release.Namespace (get $global "clusterDomain" | default "cluster.local") }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -93,9 +94,29 @@ data:
       {{- $gpuResetUploadURL := .Values.config.controllers.gpuReset.resetJob.uploadURL | default $defaultGPUResetUploadURL }}
       resetJob:
         writeSysLogEvent: "{{ .Values.config.controllers.gpuReset.resetJob.writeSysLogEvent }}"
-        runtimeClassName: "{{ .Values.config.controllers.gpuReset.resetJob.runtimeClassName }}"
+        {{- /* GPU Operator GPUCluster (DRA) mode creates no nvidia RuntimeClass, so a reset Job that
+             names one fails admission. The privileged Job reaches the driver through the
+             hostDriverRootPath hostPath and needs no RuntimeClass. */}}
+        {{- $runtimeClassName := .Values.config.controllers.gpuReset.resetJob.runtimeClassName }}
+        {{- if and $global.gpuDraEnabled $runtimeClassName }}
+        {{- fail (printf "janitor: config.controllers.gpuReset.resetJob.runtimeClassName must be \"\" when global.gpuDraEnabled is true (GPUCluster/DRA mode has no %q RuntimeClass)" $runtimeClassName) }}
+        {{- end }}
+        runtimeClassName: "{{ $runtimeClassName }}"
+        hostDriverRootPath: "{{ .Values.config.controllers.gpuReset.resetJob.hostDriverRootPath }}"
+        {{- with .Values.config.controllers.gpuReset.resetJob.driverRoot }}
+        driverRoot: {{ . | quote }}
+        {{- end }}
+        {{- with .Values.config.controllers.gpuReset.resetJob.driverBinPath }}
+        driverBinPath: {{ . | quote }}
+        {{- end }}
         {{- if $gpuResetUploadURL }}
         uploadURL: {{ $gpuResetUploadURL | quote }}
+        {{- end }}
+        {{- /* Render the patch as a string. Janitor's config loader lowercases map keys, which would
+             break the case-sensitive Job field names. */}}
+        {{- with .Values.config.controllers.gpuReset.resetJob.jobTemplatePatch }}
+        jobTemplatePatch: |
+          {{- toYaml . | nindent 10 }}
         {{- end }}
         imageConfig:
           image: "{{ .Values.config.controllers.gpuReset.resetJob.image.repository }}:{{ .Values.config.controllers.gpuReset.resetJob.image.tag | default ((.Values.global).image).tag | default .Chart.AppVersion }}"
@@ -110,3 +131,4 @@ data:
       serviceManager:
         {{- toYaml .Values.config.controllers.gpuReset.serviceManager | nindent 8 }}
       {{- end }}
+{{- end }}

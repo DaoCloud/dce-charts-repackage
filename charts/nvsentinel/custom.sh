@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 CHART_DIRECTORY=${1:-}
 [ -d "$CHART_DIRECTORY" ] || {
   echo "custom shell: error, miss CHART_DIRECTORY $CHART_DIRECTORY"
@@ -16,16 +17,20 @@ command -v yq >/dev/null || {
   echo "custom shell: error, yq is required"
   exit 1
 }
+command -v python3 >/dev/null || {
+  echo "custom shell: error, python3 is required"
+  exit 1
+}
 
 export VERSION
+export CUSTOM_VERSION="${CUSTOM_VERSION:-$VERSION}"
 
 # Rewrite both registry-qualified repositories and separate registry/repository
 # image settings. Upstream leaves several component tags empty so they fall back
 # to the chart appVersion; make those tags explicit for relok8s. NVSentinel's
 # MongoDB store is switched to the vendored Percona Server for MongoDB Operator
 # below because the legacy Bitnami MongoDB image is amd64-only.
-# Keep slurm-drain-monitor's tag unchanged for now. The upstream v1.22.0 release
-# did not publish that image consistently; only its registry is mirrored below.
+# Keep slurm-drain-monitor's tag unchanged so it stays pinned to upstream's tag.
 mirror_values() {
   local values_file=$1
 
@@ -167,17 +172,92 @@ while IFS= read -r -d '' template_file; do
   ' "$template_file"
 done < <(find . -path '*/templates/*' -type f \( -name '*.yaml' -o -name '*.yml' -o -name '*.tpl' \) -print0)
 
-# The chart now uses the Percona branch, so remove inactive Bitnami MongoDB
-# entries from the relocation hints and add the Percona helper images used by
-# the database setup job. Keep the hints value-driven so future version bumps
-# continue to follow the chart values.
-if [ -f .relok8s-images.yaml ]; then
+# Wire the DCE progressive automation model (global.actionScope,
+# global.remediationMode, global.postRemediationValidation) into the subchart.
+# Remove Chart.yaml condition gates on the 6 scope-managed subcharts so their
+# templates can be controlled dynamically by global.actionScope while keeping
+# full fallback compatibility when global.actionScope is empty.
+yq -i '
+  (.dependencies[] | select(
+    .name == "fault-quarantine" or
+    .name == "node-drainer" or
+    .name == "fault-remediation" or
+    .name == "janitor" or
+    .name == "janitor-provider" or
+    .name == "lifecycle-manager"
+  )) |= del(.condition)
+' charts/nvsentinel/Chart.yaml
+
+cp "${SCRIPT_DIR}/patches/templates/_repackage_helpers.tpl" charts/nvsentinel/templates/
+cp "${SCRIPT_DIR}/patches/templates/repackage-validation.yaml" charts/nvsentinel/templates/
+python3 "${SCRIPT_DIR}/patches/apply_repackage_patches.py" charts/nvsentinel
+
+# Align subchart default values with the DCE repackage keys so both
+# chart-override-check and direct subchart overrides stay consistent.
+yq -i '
+  .global.mongodbStore.enabled = true |
+  .global.actionScope = "detect-only" |
+  .global.remediationMode = "single-gpu" |
+  .global.postRemediationValidation.enabled = false
+' charts/nvsentinel/values.yaml
+
+yq -i '
+  .builtinRuleToggles.gpu = "warn" |
+  .builtinRuleToggles.syslog = "warn" |
+  .builtinRuleToggles.nic = "auto" |
+  .builtinRuleToggles.k8sObject = "auto"
+' charts/nvsentinel/charts/fault-quarantine/values.yaml
+
+yq -i '
+  .defaultDrainMode = "AllowCompletion"
+' charts/nvsentinel/charts/node-drainer/values.yaml
+
+# Expose the DCE form fields and cluster defaults in the wrapper values.yaml so
+# they align with values.schema.json and provide out-of-the-box defaults for
+# DCE clusters (detect-only scope, host NVIDIA driver, single-member Percona
+# MongoDB, and generic reboot provider).
+yq -i '
+  .nvsentinel.global.mongodbStore.enabled = true |
+  .nvsentinel.global.actionScope = "detect-only" |
+  .nvsentinel.global.remediationMode = "single-gpu" |
+  .nvsentinel.global.postRemediationValidation.enabled = false |
+  .nvsentinel."gpu-health-monitor".dcgmFieldsMonitoring.gpuTempLimitMonitoringEnabled = true |
+  .nvsentinel."gpu-health-monitor".dcgmFieldsMonitoring.gpuTempLimitStoreOnly = true |
+  .nvsentinel."syslog-health-monitor".enabledChecks = ["SysLogsXIDError", "SysLogsSXIDError", "SysLogsGPUFallenOff"] |
+  .nvsentinel."fault-quarantine".builtinRuleToggles.gpu = "warn" |
+  .nvsentinel."fault-quarantine".builtinRuleToggles.syslog = "warn" |
+  .nvsentinel."fault-quarantine".builtinRuleToggles.nic = "auto" |
+  .nvsentinel."fault-quarantine".builtinRuleToggles.k8sObject = "auto" |
+  .nvsentinel."fault-quarantine".circuitBreaker.enabled = true |
+  .nvsentinel."fault-quarantine".circuitBreaker.maxCordonedNodes = 0 |
+  .nvsentinel."fault-quarantine".circuitBreaker.percentage = 50 |
+  .nvsentinel."node-drainer".defaultDrainMode = "AllowCompletion" |
+  .nvsentinel."node-drainer".deleteAfterTimeoutMinutes = 60 |
+  .nvsentinel."node-drainer".drainGPUPods = false |
+  .nvsentinel."fault-remediation".maxRemediationAttempts = 2 |
+  .nvsentinel."janitor-provider".csp.provider = "generic"
+' values.yaml
+
+LABELER_VALUES=charts/nvsentinel/charts/labeler/values.yaml
+if [ -f "$LABELER_VALUES" ] && yq -e '.assumeDriverInstalled != null' "$LABELER_VALUES" >/dev/null 2>&1; then
   yq -i '
-    map(select(test("\\.nvsentinel\\.mongodb-store\\.mongodb\\.") | not)) + [
-      "{{ .nvsentinel.mongodb-store.psmdb.helperImages.kubectl.repository }}:{{ .nvsentinel.mongodb-store.psmdb.helperImages.kubectl.tag }}",
-      "{{ .nvsentinel.mongodb-store.psmdb.helperImages.mongosh.repository }}:{{ .nvsentinel.mongodb-store.psmdb.helperImages.mongosh.tag }}"
-    ] | unique | map(. style = "double")
-  ' .relok8s-images.yaml
+    .nvsentinel.labeler.assumeDriverInstalled = true |
+    (.nvsentinel.labeler.assumeDriverInstalled | key) head_comment =
+      "True when the NVIDIA driver is installed on the host. The labeler then marks\nevery GPU node with nvsentinel.dgxc.nvidia.com/driver.installed=true. Without\nthat label the gpu-health-monitor, syslog-health-monitor and\nmetadata-collector DaemonSets schedule no Pods. Set to false when the GPU\nOperator driver container installs the driver, so the label follows the\ndriver Pods instead."
+  ' values.yaml
+fi
+
+if [ -n "$PSMDB_VALUES" ]; then
+  # Upstream runs three members with a required hostname anti-affinity, which
+  # leaves members Pending on clusters with fewer than three nodes.
+  yq -i '
+    .nvsentinel."mongodb-store"."psmdb-db".unsafeFlags.replsetSize = true |
+    (.nvsentinel."mongodb-store"."psmdb-db".unsafeFlags.replsetSize | key) head_comment =
+      "Must be true to run the replica set with fewer than 3 or an even number of\nmembers, as the single-member default below does." |
+    .nvsentinel."mongodb-store"."psmdb-db".replsets.rs0.size = 1 |
+    (.nvsentinel."mongodb-store"."psmdb-db".replsets.rs0.size | key) head_comment =
+      "Number of MongoDB replica set members. Use 3 for high availability; each\nmember then needs its own node. Lowering it on an existing installation\ndoes not delete the PVCs of the removed members."
+  ' values.yaml
 fi
 
 # charts-syncer relocates images by rewriting the wrapper chart's values.yaml:
@@ -234,51 +314,9 @@ if [ -f .relok8s-images.yaml ]; then
   )
 fi
 
-# Expose the settings DCE users most often need to change in the wrapper
-# values.yaml, so they are visible in the installation form instead of being
-# hidden in nested subchart defaults. Their defaults differ from upstream:
-# DCE clusters install the NVIDIA driver on the host, and the MongoDB replica
-# set starts with a single member so the chart also installs on small clusters.
-LABELER_VALUES=charts/nvsentinel/charts/labeler/values.yaml
-if [ -f "$LABELER_VALUES" ] && yq -e '.assumeDriverInstalled != null' "$LABELER_VALUES" >/dev/null 2>&1; then
-  yq -i '
-    .nvsentinel.labeler.assumeDriverInstalled = true |
-    (.nvsentinel.labeler.assumeDriverInstalled | key) head_comment =
-      "True when the NVIDIA driver is installed on the host. The labeler then marks\nevery GPU node with nvsentinel.dgxc.nvidia.com/driver.installed=true. Without\nthat label the gpu-health-monitor, syslog-health-monitor and\nmetadata-collector DaemonSets schedule no Pods. Set to false when the GPU\nOperator driver container installs the driver, so the label follows the\ndriver Pods instead."
-  ' values.yaml
-fi
-
-if [ -n "$PSMDB_VALUES" ]; then
-  # Upstream runs three members with a required hostname anti-affinity, which
-  # leaves members Pending on clusters with fewer than three nodes.
-  yq -i '
-    .nvsentinel."mongodb-store"."psmdb-db".unsafeFlags.replsetSize = true |
-    (.nvsentinel."mongodb-store"."psmdb-db".unsafeFlags.replsetSize | key) head_comment =
-      "Must be true to run the replica set with fewer than 3 or an even number of\nmembers, as the single-member default below does." |
-    .nvsentinel."mongodb-store"."psmdb-db".replsets.rs0.size = 1 |
-    (.nvsentinel."mongodb-store"."psmdb-db".replsets.rs0.size | key) head_comment =
-      "Number of MongoDB replica set members. Use 3 for high availability; each\nmember then needs its own node. Lowering it on an existing installation\ndoes not delete the PVCs of the removed members."
-  ' values.yaml
-fi
-
-# values.schema.json was generated before the wrapper values were extended.
-# Regenerate it so the schema keeps matching values.yaml.
-if helm schema-gen -h >/dev/null 2>&1; then
-  helm schema-gen values.yaml > values.schema.json
-fi
-
-# The upstream chart currently does not ship a README.md; add a minimal
-# description for the repackaged chart.
-if [ ! -s README.md ]; then
-  cat > README.md <<'EOF'
-# NVSentinel
-
-NVSentinel is NVIDIA's Kubernetes-native platform for GPU cluster health monitoring and remediation.
-
-This Helm chart deploys NVSentinel and its related components in a Kubernetes cluster.
-EOF
-fi
-
-# The source chart has no keywords, while the repository CI requires them on
-# every generated chart.
-yq -i '.keywords = ["gpu", "monitoring", "nvsentinel"]' Chart.yaml
+# Set the repackaged chart version (e.g. 1.31.0-1) and required keywords.
+# Keep values.schema.json and README.md from parent/ intact.
+CUSTOM_VERSION="$CUSTOM_VERSION" yq -i '
+  .version = strenv(CUSTOM_VERSION) |
+  .keywords = ["gpu", "monitoring", "nvsentinel"]
+' Chart.yaml
