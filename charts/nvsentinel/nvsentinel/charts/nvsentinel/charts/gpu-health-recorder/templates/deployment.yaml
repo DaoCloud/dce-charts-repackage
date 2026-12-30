@@ -1,3 +1,27 @@
+{{- $global := .Values.global | default dict }}
+{{- $ds := $global.datastore | default dict }}
+{{- $hasDs := not (empty $ds) }}
+{{- $datastoreConfigMap := .Values.nvsentinel.datastoreConfigMap | default (ternary (printf "%s-datastore-config" .Release.Name) "mongodb-config" $hasDs) }}
+{{- $mongoUriSecret := .Values.nvsentinel.mongoUriSecret | default (($ds.credentialsFromSecret | default dict).name | default "") }}
+{{- $dsClientCert := ($ds.auth | default dict).clientCertSecretName | default "" }}
+{{- $dsCaSecret := ($ds.tls | default dict).caSecretName | default "" }}
+{{- $clientCertSecret := .Values.nvsentinel.clientCertSecret }}
+{{- $caOnly := .Values.nvsentinel.caOnly }}
+{{- if not $clientCertSecret }}
+  {{- if not $hasDs }}
+    {{- $clientCertSecret = "mongo-app-client-cert-secret" }}
+  {{- else if $dsClientCert }}
+    {{- $clientCertSecret = $dsClientCert }}
+  {{- else if $dsCaSecret }}
+    {{- $clientCertSecret = $dsCaSecret }}
+    {{- $caOnly = true }}
+  {{- end }}
+{{- end }}
+{{- $dsCerts := $ds.certificates | default dict }}
+{{- $keys := .Values.nvsentinel.certKeys | default dict }}
+{{- $certKey := $keys.cert | default ($dsCerts.certKey | default "tls.crt") }}
+{{- $keyKey := $keys.key | default ($dsCerts.keyKey | default "tls.key") }}
+{{- $caKey := $keys.ca | default ($dsCerts.caKey | default "ca.crt") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18,15 +42,15 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name | quote }}
     spec:
       serviceAccountName: {{ .Chart.Name }}
-      {{- with ((.Values.global | default dict).imagePullSecrets) }}
+      {{- with $global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with ((.Values.global | default dict).systemNodeSelector) }}
+      {{- with $global.systemNodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with ((.Values.global | default dict).systemNodeTolerations) }}
+      {{- with $global.systemNodeTolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -53,11 +77,17 @@ spec:
                 fieldRef: {fieldPath: metadata.namespace}
             - name: RECORDER_VERSION
               value: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+            {{- if $clientCertSecret }}
             - name: MONGODB_CLIENT_CERT_MOUNT_PATH
               value: /etc/ssl/client-certs
+            {{- end }}
           envFrom:
             - configMapRef:
-                name: {{ .Values.nvsentinel.datastoreConfigMap | default (ternary (printf "%s-datastore-config" .Release.Name) "mongodb-config" (not (empty ((.Values.global | default dict).datastore)))) | quote }}
+                name: {{ $datastoreConfigMap | quote }}
+            {{- if $mongoUriSecret }}
+            - secretRef:
+                name: {{ $mongoUriSecret | quote }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -69,19 +99,33 @@ spec:
             tcpSocket: {port: grpc}
           livenessProbe:
             tcpSocket: {port: grpc}
+          {{- if or $clientCertSecret .Values.tls.secretName }}
           volumeMounts:
+            {{- if $clientCertSecret }}
             - {name: event-store-cert, mountPath: /etc/ssl/client-certs, readOnly: true}
+            {{- end }}
             {{- if .Values.tls.secretName }}
             - {name: tls, mountPath: /tls/server, readOnly: true}
             {{- end }}
+          {{- end }}
+      {{- if or $clientCertSecret .Values.tls.secretName }}
       volumes:
+        {{- if $clientCertSecret }}
         - name: event-store-cert
           secret:
-            secretName: {{ required "nvsentinel.clientCertSecret required" .Values.nvsentinel.clientCertSecret | quote }}
+            secretName: {{ $clientCertSecret | quote }}
             defaultMode: 0440
+            items:
+              {{- if not $caOnly }}
+              - {key: {{ $certKey | quote }}, path: tls.crt}
+              - {key: {{ $keyKey | quote }}, path: tls.key}
+              {{- end }}
+              - {key: {{ $caKey | quote }}, path: ca.crt}
+        {{- end }}
         {{- if .Values.tls.secretName }}
         - name: tls
           secret:
             secretName: {{ .Values.tls.secretName | quote }}
             defaultMode: 0440
         {{- end }}
+      {{- end }}

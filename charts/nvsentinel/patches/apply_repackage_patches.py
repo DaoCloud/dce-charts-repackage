@@ -258,8 +258,9 @@ def main() -> None:
     )
 
     # 8. Bundled gpu-health-recorder subchart: isolate object names and selectors
-    #    from the parent nvsentinel release, auto-select mongodb-config vs
-    #    <release>-datastore-config, and inherit global imagePullSecrets/scheduling.
+    #    from the parent nvsentinel release, auto-derive datastore ConfigMap /
+    #    credentials / certificates from nvsentinel.global.datastore (with
+    #    in-cluster Percona MongoDB defaults), and inherit global scheduling.
     rec_tpl = root / "charts/gpu-health-recorder/templates"
     if not rec_tpl.is_dir():
         raise RuntimeError(f"missing bundled gpu-health-recorder templates: {rec_tpl}")
@@ -291,8 +292,38 @@ def main() -> None:
     rec_deploy = rec_tpl / "deployment.yaml"
     replace_exact(
         rec_deploy,
-        "  name: {{ .Release.Name }}",
-        "  name: {{ .Chart.Name }}",
+        """apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}""",
+        """{{- $global := .Values.global | default dict }}
+{{- $ds := $global.datastore | default dict }}
+{{- $hasDs := not (empty $ds) }}
+{{- $datastoreConfigMap := .Values.nvsentinel.datastoreConfigMap | default (ternary (printf "%s-datastore-config" .Release.Name) "mongodb-config" $hasDs) }}
+{{- $mongoUriSecret := .Values.nvsentinel.mongoUriSecret | default (($ds.credentialsFromSecret | default dict).name | default "") }}
+{{- $dsClientCert := ($ds.auth | default dict).clientCertSecretName | default "" }}
+{{- $dsCaSecret := ($ds.tls | default dict).caSecretName | default "" }}
+{{- $clientCertSecret := .Values.nvsentinel.clientCertSecret }}
+{{- $caOnly := .Values.nvsentinel.caOnly }}
+{{- if not $clientCertSecret }}
+  {{- if not $hasDs }}
+    {{- $clientCertSecret = "mongo-app-client-cert-secret" }}
+  {{- else if $dsClientCert }}
+    {{- $clientCertSecret = $dsClientCert }}
+  {{- else if $dsCaSecret }}
+    {{- $clientCertSecret = $dsCaSecret }}
+    {{- $caOnly = true }}
+  {{- end }}
+{{- end }}
+{{- $dsCerts := $ds.certificates | default dict }}
+{{- $keys := .Values.nvsentinel.certKeys | default dict }}
+{{- $certKey := $keys.cert | default ($dsCerts.certKey | default "tls.crt") }}
+{{- $keyKey := $keys.key | default ($dsCerts.keyKey | default "tls.key") }}
+{{- $caKey := $keys.ca | default ($dsCerts.caKey | default "ca.crt") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Chart.Name }}""",
     )
     replace_exact(
         rec_deploy,
@@ -320,23 +351,93 @@ def main() -> None:
         rec_deploy,
         "      serviceAccountName: {{ .Release.Name }}",
         """      serviceAccountName: {{ .Chart.Name }}
-      {{- with ((.Values.global | default dict).imagePullSecrets) }}
+      {{- with $global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with ((.Values.global | default dict).systemNodeSelector) }}
+      {{- with $global.systemNodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with ((.Values.global | default dict).systemNodeTolerations) }}
+      {{- with $global.systemNodeTolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}""",
     )
     replace_exact(
         rec_deploy,
-        '                name: {{ required "nvsentinel.datastoreConfigMap required" .Values.nvsentinel.datastoreConfigMap | quote }}',
-        '                name: {{ .Values.nvsentinel.datastoreConfigMap | default (ternary (printf "%s-datastore-config" .Release.Name) "mongodb-config" (not (empty ((.Values.global | default dict).datastore)))) | quote }}',
+        """            {{- if .Values.nvsentinel.clientCertSecret }}
+            - name: MONGODB_CLIENT_CERT_MOUNT_PATH
+              value: /etc/ssl/client-certs
+            {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ required "nvsentinel.datastoreConfigMap required" .Values.nvsentinel.datastoreConfigMap | quote }}
+            {{- if .Values.nvsentinel.mongoUriSecret }}
+            - secretRef:
+                name: {{ .Values.nvsentinel.mongoUriSecret | quote }}
+            {{- end }}""",
+        """            {{- if $clientCertSecret }}
+            - name: MONGODB_CLIENT_CERT_MOUNT_PATH
+              value: /etc/ssl/client-certs
+            {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ $datastoreConfigMap | quote }}
+            {{- if $mongoUriSecret }}
+            - secretRef:
+                name: {{ $mongoUriSecret | quote }}
+            {{- end }}""",
+    )
+    replace_exact(
+        rec_deploy,
+        """          {{- if or .Values.nvsentinel.clientCertSecret .Values.tls.secretName }}
+          volumeMounts:
+            {{- if .Values.nvsentinel.clientCertSecret }}
+            - {name: event-store-cert, mountPath: /etc/ssl/client-certs, readOnly: true}
+            {{- end }}
+            {{- if .Values.tls.secretName }}
+            - {name: tls, mountPath: /tls/server, readOnly: true}
+            {{- end }}
+          {{- end }}
+      {{- if or .Values.nvsentinel.clientCertSecret .Values.tls.secretName }}
+      volumes:
+        {{- if .Values.nvsentinel.clientCertSecret }}
+        - name: event-store-cert
+          secret:
+            secretName: {{ .Values.nvsentinel.clientCertSecret | quote }}
+            defaultMode: 0440
+            items:
+              {{- $keys := .Values.nvsentinel.certKeys | default dict }}
+              {{- if not .Values.nvsentinel.caOnly }}
+              - {key: {{ $keys.cert | default "tls.crt" | quote }}, path: tls.crt}
+              - {key: {{ $keys.key | default "tls.key" | quote }}, path: tls.key}
+              {{- end }}
+              - {key: {{ $keys.ca | default "ca.crt" | quote }}, path: ca.crt}
+        {{- end }}""",
+        """          {{- if or $clientCertSecret .Values.tls.secretName }}
+          volumeMounts:
+            {{- if $clientCertSecret }}
+            - {name: event-store-cert, mountPath: /etc/ssl/client-certs, readOnly: true}
+            {{- end }}
+            {{- if .Values.tls.secretName }}
+            - {name: tls, mountPath: /tls/server, readOnly: true}
+            {{- end }}
+          {{- end }}
+      {{- if or $clientCertSecret .Values.tls.secretName }}
+      volumes:
+        {{- if $clientCertSecret }}
+        - name: event-store-cert
+          secret:
+            secretName: {{ $clientCertSecret | quote }}
+            defaultMode: 0440
+            items:
+              {{- if not $caOnly }}
+              - {key: {{ $certKey | quote }}, path: tls.crt}
+              - {key: {{ $keyKey | quote }}, path: tls.key}
+              {{- end }}
+              - {key: {{ $caKey | quote }}, path: ca.crt}
+        {{- end }}""",
     )
 
 

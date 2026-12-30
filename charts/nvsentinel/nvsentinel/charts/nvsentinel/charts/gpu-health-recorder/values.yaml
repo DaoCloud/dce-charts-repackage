@@ -1,6 +1,6 @@
 image:
   repository: release.daocloud.io/nvsentinel/gpu-health-recorder
-  tag: "v0.1.0-rc.2"
+  tag: "v0.1.0-rc.3"
   pullPolicy: IfNotPresent
 resources:
   requests: {cpu: 50m, memory: 64Mi}
@@ -17,8 +17,21 @@ service:
 nvsentinel:
   # ConfigMap rendered by the NVSentinel chart: <release>-datastore-config.
   datastoreConfigMap: ""
-  # Secret with tls.crt, tls.key and ca.crt for the event store.
-  clientCertSecret: mongo-app-client-cert-secret
+  # External MongoDB only: the Secret named by NVSentinel's
+  # global.datastore.credentialsFromSecret.name, holding key MONGODB_URI.
+  mongoUriSecret: ""
+  # Secret with the event store certificates, mounted as tls.crt, tls.key and ca.crt.
+  # In-cluster MongoDB: mongo-app-client-cert-secret.
+  # External MongoDB: global.datastore.auth.clientCertSecretName for x509,
+  # global.datastore.tls.caSecretName for SCRAM with a private CA (with caOnly: true),
+  # or "" when neither is set.
+  clientCertSecret: ""
+  # Mount only the CA key, as NVSentinel does for global.datastore.tls.caSecretName.
+  # A client key pair in the Secret would otherwise switch authentication to X.509.
+  caOnly: false
+  # Key names in clientCertSecret; match NVSentinel's
+  # global.datastore.certificates.certKey, keyKey and caKey.
+  certKeys: {}
 tls:
   # Optional. Empty serves plaintext gRPC (for ClusterIP port-forward or trusted internal
   # networks). Set a Secret with gpu-health-recorder.crt, gpu-health-recorder.key and
