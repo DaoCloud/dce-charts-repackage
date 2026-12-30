@@ -54,7 +54,7 @@ and preventing runtime Pod CrashLoops caused by cross-field misconfiguration.
 {{- end -}}
 
 {{/* 5. Prevent partialDrainEnabled=true when COMPONENT_RESET maps to RebootNode (node-reboot mode) */}}
-{{- if and (include "nvsentinel.repackage.faultRemediationEnabled" .) (include "nvsentinel.repackage.nodeDrainerEnabled" .) (eq $remediationMode "node-reboot") -}}
+{{- if and (ne $scope "") (include "nvsentinel.repackage.faultRemediationEnabled" .) (include "nvsentinel.repackage.nodeDrainerEnabled" .) (eq $remediationMode "node-reboot") -}}
   {{- $fr := index .Values "fault-remediation" | default dict -}}
   {{- $actions := (($fr.maintenance | default dict).actions | default dict) -}}
   {{- $compResetKind := ((index $actions "COMPONENT_RESET" | default dict).kind | default "RebootNode") -}}
@@ -72,4 +72,10 @@ and preventing runtime Pod CrashLoops caused by cross-field misconfiguration.
       {{- end -}}
     {{- end -}}
   {{- end -}}
+{{- end -}}
+
+{{/* 6. Bundled gpu-health-recorder requires MongoDB and cannot run against PostgreSQL */}}
+{{- $ds := $global.datastore | default dict -}}
+{{- if and (($global.gpuHealthRecorder | default dict).enabled) (eq ($ds.provider | default "mongodb") "postgresql") -}}
+  {{- fail "global.gpuHealthRecorder.enabled=true is not supported with global.datastore.provider=postgresql (gpu-health-recorder reads MongoDB events). Set global.gpuHealthRecorder.enabled=false when using PostgreSQL." -}}
 {{- end -}}

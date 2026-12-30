@@ -67,7 +67,7 @@ NVSentinel 是 NVIDIA 开源的 Kubernetes 原生 GPU 集群健康检测与自�
 |---|---|---|---|
 | `nvsentinel.gpu-health-monitor.dcgmFieldsMonitoring.gpuTempLimitMonitoringEnabled` | `boolean` | `true` | 仅开启 GPU 检测时显示。开启 GPU 过热余量监控 |
 | `nvsentinel.gpu-health-monitor.dcgmFieldsMonitoring.gpuTempLimitStoreOnly` | `boolean` | `true` | 仅开启过热监控时显示。设为 `true` 时过热只记录告警，不作为致命故障触发隔离 |
-| `nvsentinel.syslog-health-monitor.enabledChecks` | `string[]`（`SysLogsXIDError`, `SysLogsSXIDError`, `SysLogsGPUFallenOff`） | 全选 | 仅开启 Syslog 检测时显示。开启状态下至少保留 1 项 |
+| `nvsentinel.syslog-health-monitor.enabledChecks` | `string[]`（`SysLogsXIDError`, `SysLogsSXIDError`, `SysLogsGPUFallenOff`, `SysLogsNICDriverError`） | 前 3 项 | 仅开启 Syslog 检测时显示。开启状态下至少保留 1 项 |
 | `nvsentinel.platformConnector.dedup.enabled` | `boolean` | `false` | 重复事件抑制（仅作用于 Syslog XID/SXID）：3 分钟内重复故障仍记录，但不重复触发自动处置 |
 
 ### 3. 隔离与熔断（Quarantine & Circuit Breaker，非 `detect-only` 显示）

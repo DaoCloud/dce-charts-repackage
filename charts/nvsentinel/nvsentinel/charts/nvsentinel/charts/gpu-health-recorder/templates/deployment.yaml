@@ -1,23 +1,30 @@
 {{- $global := .Values.global | default dict }}
 {{- $ds := $global.datastore | default dict }}
 {{- $hasDs := not (empty $ds) }}
+{{- $useExternal := and $hasDs (eq ($ds.provider | default "mongodb") "mongodb") (not (($global.mongodbStore | default dict).enabled)) }}
 {{- $datastoreConfigMap := .Values.nvsentinel.datastoreConfigMap | default (ternary (printf "%s-datastore-config" .Release.Name) "mongodb-config" $hasDs) }}
-{{- $mongoUriSecret := .Values.nvsentinel.mongoUriSecret | default (($ds.credentialsFromSecret | default dict).name | default "") }}
+{{- $mongoUriSecret := .Values.nvsentinel.mongoUriSecret }}
+{{- if and (not $mongoUriSecret) $useExternal }}
+  {{- $mongoUriSecret = ($ds.credentialsFromSecret | default dict).name | default "" }}
+{{- end }}
+{{- $authMechanism := ($ds.auth | default dict).mechanism | default "scram" }}
 {{- $dsClientCert := ($ds.auth | default dict).clientCertSecretName | default "" }}
 {{- $dsCaSecret := ($ds.tls | default dict).caSecretName | default "" }}
+{{- $dsCerts := $ds.certificates | default dict }}
 {{- $clientCertSecret := .Values.nvsentinel.clientCertSecret }}
 {{- $caOnly := .Values.nvsentinel.caOnly }}
+{{- $certOptional := false }}
 {{- if not $clientCertSecret }}
-  {{- if not $hasDs }}
-    {{- $clientCertSecret = "mongo-app-client-cert-secret" }}
-  {{- else if $dsClientCert }}
+  {{- if not $useExternal }}
+    {{- $clientCertSecret = $dsCerts.secretName | default "mongo-app-client-cert-secret" }}
+    {{- $certOptional = true }}
+  {{- else if and (eq $authMechanism "x509") (ne $dsClientCert "") }}
     {{- $clientCertSecret = $dsClientCert }}
-  {{- else if $dsCaSecret }}
+  {{- else if ne $dsCaSecret "" }}
     {{- $clientCertSecret = $dsCaSecret }}
     {{- $caOnly = true }}
   {{- end }}
 {{- end }}
-{{- $dsCerts := $ds.certificates | default dict }}
 {{- $keys := .Values.nvsentinel.certKeys | default dict }}
 {{- $certKey := $keys.cert | default ($dsCerts.certKey | default "tls.crt") }}
 {{- $keyKey := $keys.key | default ($dsCerts.keyKey | default "tls.key") }}
@@ -42,12 +49,19 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name | quote }}
     spec:
       serviceAccountName: {{ .Chart.Name }}
+      {{- with $global.systemPriorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
       {{- with $global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- with $global.systemNodeSelector }}
       nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $global.affinity }}
+      affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- with $global.systemNodeTolerations }}
@@ -115,6 +129,9 @@ spec:
           secret:
             secretName: {{ $clientCertSecret | quote }}
             defaultMode: 0440
+            {{- if $certOptional }}
+            optional: true
+            {{- end }}
             items:
               {{- if not $caOnly }}
               - {key: {{ $certKey | quote }}, path: tls.crt}

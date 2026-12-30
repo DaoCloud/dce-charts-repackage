@@ -107,7 +107,7 @@ data:
       {{- if .match.all }}
       {{- range .match.all }}
       {{- $expr := .expression }}
-      {{- if and (eq $remediationMode "node-reboot") (eq $ruleName "Post-reboot validation") (eq .kind "HealthEvent") (contains "event.recommendedAction in [15, 24]" $expr) }}
+      {{- if and (ne $scope "") (eq $remediationMode "node-reboot") (eq $ruleName "Post-reboot validation") (eq .kind "HealthEvent") (contains "event.recommendedAction in [15, 24]" $expr) }}
         {{- $expr = replace "event.recommendedAction in [15, 24]" "event.recommendedAction in [2, 15, 24]" $expr }}
       {{- end }}
 

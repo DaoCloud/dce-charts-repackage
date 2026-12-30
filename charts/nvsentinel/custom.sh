@@ -17,8 +17,8 @@ command -v yq >/dev/null || {
   echo "custom shell: error, yq is required"
   exit 1
 }
-command -v python3 >/dev/null || {
-  echo "custom shell: error, python3 is required"
+command -v perl >/dev/null || {
+  echo "custom shell: error, perl is required"
   exit 1
 }
 
@@ -215,7 +215,8 @@ GPU_HEALTH_RECORDER_VERSION="$GPU_HEALTH_RECORDER_VERSION" yq -i '
 
 cp "${SCRIPT_DIR}/patches/templates/_repackage_helpers.tpl" charts/nvsentinel/templates/
 cp "${SCRIPT_DIR}/patches/templates/repackage-validation.yaml" charts/nvsentinel/templates/
-python3 "${SCRIPT_DIR}/patches/apply_repackage_patches.py" charts/nvsentinel
+cp "${SCRIPT_DIR}/patches/templates/gpu-health-recorder-networkpolicy.yaml" charts/nvsentinel/templates/
+bash "${SCRIPT_DIR}/patches/apply_repackage_patches.sh" charts/nvsentinel
 
 # Align subchart default values with the DCE repackage keys so both
 # chart-override-check and direct subchart overrides stay consistent.
