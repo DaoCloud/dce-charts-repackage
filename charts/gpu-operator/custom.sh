@@ -135,7 +135,7 @@ yq -i '
   .gpu-operator.validator.image="nvidia/gpu-operator" |
   .gpu-operator.operator.repository="nvcr.m.daocloud.io" |
   .gpu-operator.operator.image="nvidia/gpu-operator" |
-  .gpu-operator.operator.initContainer.repository="nvcr.m.daocloud.io" |
+  .gpu-operator.operator.initContainer.repository="docker.m.daocloud.io" |
   .gpu-operator.operator.initContainer.image="nvidia/cuda" |
   .gpu-operator.operator.initContainer.version="12.8.1-base-ubi9" |
   .gpu-operator.driver.repository="nvcr.m.daocloud.io" |
@@ -148,8 +148,8 @@ yq -i '
   .gpu-operator.devicePlugin.image="nvidia/k8s-device-plugin" |
   .gpu-operator.dcgm.repository="nvcr.m.daocloud.io" |
   .gpu-operator.dcgm.image="nvidia/cloud-native/dcgm" |
-  .gpu-operator.dcgmExporter.repository="nvcr.m.daocloud.io" |
-  .gpu-operator.dcgmExporter.image="nvidia/k8s/dcgm-exporter" |
+  .gpu-operator.dcgmExporter.repository="docker.m.daocloud.io" |
+  .gpu-operator.dcgmExporter.image="nvidia/dcgm-exporter" |
   .gpu-operator.dcgmExporter.config.name="metrics-config" |
   .gpu-operator.gfd.repository="nvcr.m.daocloud.io" |
   .gpu-operator.gfd.image="nvidia/k8s-device-plugin" |
@@ -185,7 +185,7 @@ yq -i '
   .validator.image="nvidia/cloud-native/gpu-operator-validator" |
   .operator.repository="nvcr.m.daocloud.io" |
   .operator.image="nvidia/gpu-operator" |
-  .operator.initContainer.repository="nvcr.m.daocloud.io" |
+  .operator.initContainer.repository="docker.m.daocloud.io" |
   .operator.initContainer.image="nvidia/cuda" |
   .operator.initContainer.version="12.8.1-base-ubi9" |
   .driver.repository="nvcr.m.daocloud.io" |
@@ -198,8 +198,8 @@ yq -i '
   .devicePlugin.image="nvidia/k8s-device-plugin" |
   .dcgm.repository="nvcr.m.daocloud.io" |
   .dcgm.image="nvidia/cloud-native/dcgm" |
-  .dcgmExporter.repository="nvcr.m.daocloud.io" |
-  .dcgmExporter.image="nvidia/k8s/dcgm-exporter" |
+  .dcgmExporter.repository="docker.m.daocloud.io" |
+  .dcgmExporter.image="nvidia/dcgm-exporter" |
   .dcgmExporter.config.name="metrics-config" |
   .gfd.repository="nvcr.m.daocloud.io" |
   .gfd.image="nvidia/k8s-device-plugin" |

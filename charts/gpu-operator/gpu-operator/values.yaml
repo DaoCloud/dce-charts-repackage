@@ -104,7 +104,7 @@ gpu-operator:
         cpu: 200m
         memory: 300Mi
     initContainer:
-      repository: nvcr.m.daocloud.io
+      repository: docker.m.daocloud.io
       image: nvidia/cuda
       version: 12.8.1-base-ubi9
   mig: {}
@@ -268,8 +268,8 @@ gpu-operator:
   dcgmExporter:
     enabled: true
     annotations: {}
-    repository: nvcr.m.daocloud.io
-    image: nvidia/k8s/dcgm-exporter
+    repository: docker.m.daocloud.io
+    image: nvidia/dcgm-exporter
     version: 4.5.3-4.8.2-distroless
     imagePullPolicy: IfNotPresent
     env: []
