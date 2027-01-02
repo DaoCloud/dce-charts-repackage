@@ -86,6 +86,18 @@ affinity:
             {{- end }}
 {{- end }}
 {{- end }}
+{{/*
+"true" when the routing sidecar checks its targets against an InferencePool, else empty.
+Context is helm root context or a dict with key Values
+*/}}
+{{- define "llm-d-modelservice.ssrfProtection" -}}
+{{- if and .Values.decode.create .Values.routing.proxy.enabled .Values.routing.proxy.enableSSRFProtection -}}
+{{- if .Values.requester.enable -}}
+{{- fail "routing.proxy.enableSSRFProtection is not supported with requester.enable" -}}
+{{- end -}}
+true
+{{- end -}}
+{{- end }}
 {{/* Create the init container for the routing proxy/sidecar for decode pods */}}
 {{- define "llm-d-modelservice.routingProxy" -}}
 {{- if or (not (hasKey .proxy "enabled")) (ne .proxy.enabled false) -}}
@@ -93,6 +105,8 @@ affinity:
 {{- if .proxy.kvConnector -}}
 {{- $kvConnector = .proxy.kvConnector -}}
 {{- end -}}
+{{- $ssrfProtection := include "llm-d-modelservice.ssrfProtection" . -}}
+{{- $tracing := and .Values.tracing .Values.tracing.enabled -}}
 - name: routing-proxy
   args:
     - --port={{ default 8000 .servicePort }}
@@ -125,10 +139,22 @@ affinity:
     {{- if hasKey .proxy "certPath" }}
     - --cert-path={{ .proxy.certPath }}
     {{- end }}
+    {{- if $ssrfProtection }}
+    - --enable-ssrf-protection=true
+    - --inference-pool=$(POD_NAMESPACE)/{{ required "routing.proxy.inferencePool must be specified when routing.proxy.enableSSRFProtection is true" .proxy.inferencePool }}
+    {{- end }}
   image: {{ required "routing.proxy.image must be specified" (include "llm-d-modelservice.imageAddress" .proxy.image) }}
   imagePullPolicy: {{ default "Always" .proxy.imagePullPolicy }}
-{{- if and .Values.tracing .Values.tracing.enabled }}
+{{- if or $ssrfProtection $tracing }}
   env:
+{{- end }}
+{{- if $ssrfProtection }}
+    - name: POD_NAMESPACE
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.namespace
+{{- end }}
+{{- if $tracing }}
     - name: OTEL_SERVICE_NAME
       value: {{ .Values.tracing.serviceNames.routingProxy | quote }}
     - name: OTEL_EXPORTER_OTLP_ENDPOINT
@@ -152,6 +178,12 @@ affinity:
   securityContext:
     allowPrivilegeEscalation: false
     runAsNonRoot: true
+  {{- if $ssrfProtection }}
+  volumeMounts:
+    - name: sidecar-sa-token
+      mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+      readOnly: true
+  {{- end }}
 {{- end }}
 {{- end }}
 {{/* Desired tensor parallelism --
@@ -384,8 +416,8 @@ Context is .Values.modelArtifacts
 {{- else if eq $protocol "oci" }}
 - name: model-storage
   image:
-    reference: {{ $path }}
-    pullPolicy: {{ default "Always" .imagePullPolicy }}
+    reference: {{ first (regexSplit "::" $path 2) }}
+    pullPolicy: {{ required "modelArtifacts.imagePullPolicy must be specified for oci:// artifacts" .imagePullPolicy }}
 {{- end }}
 {{- end }}
 {{/*
@@ -414,6 +446,46 @@ volumeMounts:
 {{- end -}}
 {{- end }}
 {{- end }}
+{{/* Service account token volume that only the routing sidecar mounts */}}
+{{- define "llm-d-modelservice.sidecarTokenVolume" -}}
+- name: sidecar-sa-token
+  projected:
+    sources:
+      - serviceAccountToken:
+          path: token
+          expirationSeconds: 3600
+      - configMap:
+          name: kube-root-ca.crt
+          items:
+            - key: ca.crt
+              path: ca.crt
+{{- end }}
+{{/*
+Volume list items for the pods of a pdSpec: the user supplied pdSpec.volumes plus
+the model-storage volume when at least one container has mountModelVolume: true and
+the routing sidecar's service account token for decode pods with SSRF protection.
+Renders nothing when there are no volumes.
+context is a dict with keys pdSpec, Values and optionally role
+*/}}
+{{- define "llm-d-modelservice.pdVolumes" -}}
+{{- $items := list }}
+{{- with .pdSpec.volumes }}
+{{- $items = append $items (toYaml .) }}
+{{- end }}
+{{- $hasModelVolume := false }}
+{{- range .pdSpec.containers }}
+{{- if .mountModelVolume }}
+{{- $hasModelVolume = true }}
+{{- end }}
+{{- end }}
+{{- if $hasModelVolume }}
+{{- $items = append $items (include "llm-d-modelservice.mountModelVolumeVolumes" .Values.modelArtifacts | trim) }}
+{{- end }}
+{{- if and (eq (default "" .role) "decode") (include "llm-d-modelservice.ssrfProtection" .) }}
+{{- $items = append $items (include "llm-d-modelservice.sidecarTokenVolume" .) }}
+{{- end }}
+{{- join "\n" $items }}
+{{- end }}
 {{/*
 Pod elements of deployment/lws spec template
 context is a pdSpec
@@ -440,23 +512,17 @@ context is a pdSpec
     {{- toYaml . | nindent 4 }}
   {{- end }}
   serviceAccountName: {{ include "llm-d-modelservice.pdServiceAccountName" . }}
+  {{- /* All roles share the service account that may list pods, so keep its token out of the model servers */}}
+  {{- if and (include "llm-d-modelservice.ssrfProtection" .) (not (hasKey (default dict .pdSpec.extraConfig) "automountServiceAccountToken")) }}
+  automountServiceAccountToken: false
+  {{- end }}
   {{- with .pdSpec.acceleratorTypes }}
   {{- include "llm-d-modelservice.acceleratorTypes" . | nindent 2 }}
   {{- end -}}
   {{- /* define volume for the pd pod. Create a volume depending on the model artifact uri type */}}
   volumes:
-  {{- if or .pdSpec.volumes }}
-    {{- toYaml .pdSpec.volumes | nindent 4 }}
-  {{- end -}}
-  {{- /* create volume if at least one of the containers in pdSpec has mountModelVolume: true */ -}}
-  {{- $hasModelVolume := false }}
-  {{- range .pdSpec.containers }}
-    {{- if .mountModelVolume }}
-      {{- $hasModelVolume = true }}
-    {{- end -}}
-  {{- end -}}
-  {{- if $hasModelVolume }}
-  {{ include "llm-d-modelservice.mountModelVolumeVolumes" .Values.modelArtifacts | nindent 4}}
+  {{- with include "llm-d-modelservice.pdVolumes" . }}
+    {{- . | nindent 4 }}
   {{- end -}}
   {{- /* Add resourceClaims for DRA (new and old API) */}}
   {{- include "llm-d-modelservice.podResourceClaims" . | nindent 2 }}
@@ -521,7 +587,7 @@ context is a dict with helm root context plus:
   lifecycle:
     {{- toYaml . | nindent 4 }}
   {{- end }}
-  {{- (include "llm-d-modelservice.resources" (dict "resources" .container.resources "parallelism" .parallelism "container" .container "Values" .Values "role" .role "pdSpec" .pdSpec)) | nindent 2 }}
+  {{- (include "llm-d-modelservice.resources" (dict "resources" .container.resources "parallelism" .parallelism "container" .container "Values" .Values "role" .role "pdSpec" .pdSpec "Release" .Release "Chart" .Chart)) | nindent 2 }}
   {{- include "llm-d-modelservice.mountModelVolumeVolumeMounts" (dict "container" .container "Values" .Values) | nindent 2 }}
   {{- /* DEPRECATED; use extraConfig.workingDir instead */ -}}
   {{- with .container.workingDir }}
@@ -564,8 +630,15 @@ context is a dict with helm root context plus:
   {{- end }}
   - {{ $namespace }}/{{ $modelID }}
 {{- else if eq $protocol "oci" }}
-{{- /* TBD */}}
-{{- fail "arguments for oci:// not implemented" }}
+{{- /* $other is the image reference, optionally followed by ::/path/to/model inside the image */}}
+{{- $modelPath := "" }}
+{{- if contains "::" $other }}
+{{- $modelPath = last (regexSplit "::" $other 2) | trimPrefix "/" }}
+{{- end }}
+  {{- if .modelArg }}
+  - --model
+  {{- end }}
+  - {{ trimSuffix "/" (printf "%s/%s" .Values.modelArtifacts.mountPath $modelPath) }}
 {{- end }}
 {{- end }} {{- /* define "llm-d-modelservice.argsByProtocol" */}}
 {{- define "llm-d-modelservice.vllmServeModelCommand" -}}
@@ -681,7 +754,7 @@ context is a dict with helm root context plus:
 {{- $hfhubcache := join "/" $middle }}
 {{- if .container.mountModelVolume }}
 - name: HF_HUB_CACHE
-  value: /model-cache/{{ $hfhubcache }}
+  value: {{ trimSuffix "/" .Values.modelArtifacts.mountPath }}/{{ $hfhubcache }}
 {{- end }}
 {{- end }}
 {{- end }}
