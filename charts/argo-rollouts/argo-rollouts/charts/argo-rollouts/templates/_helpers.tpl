@@ -206,15 +206,6 @@ Return the rules for controller's Role and ClusterRole
   - patch
   - create
   - delete
-# leases create/get/update needed for leader election
-- apiGroups:
-  - coordination.k8s.io
-  resources:
-  - leases
-  verbs:
-  - create
-  - get
-  - update
 # secret read access to run analysis templates which reference secrets
 - apiGroups:
   - ""
@@ -401,6 +392,8 @@ Return the rules for controller's Role and ClusterRole
   - watch
   - get
   - update
+  - create
+  - delete
 {{- end }}
 {{- if .Values.providerRBAC.providers.contour }}
   # Access needed when using the Contour provider
