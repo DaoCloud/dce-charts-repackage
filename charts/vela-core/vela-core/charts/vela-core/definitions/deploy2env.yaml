@@ -6,12 +6,14 @@ metadata:
   annotations:
     definition.oam.dev/description: Deploy env binding component to target env
   labels:
-    custom.definition.oam.dev/deprecated: "true"
     custom.definition.oam.dev/scope: Application
     custom.definition.oam.dev/ui-hidden: "true"
+    definition.oam.dev/deprecated: "true"
+    definition.oam.dev/permit-deprecated-usage: "true"
   name: deploy2env
   namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  #{{ include "definitionRestrictions" (dict "name" "deploy2env" "kind" "WorkflowStepDefinition" "root" $) }}
   schematic:
     cue:
       template: |

@@ -9,23 +9,18 @@
 {{- fail "workflow.httpDeny.configTemplateName must be dot-separated parts of lowercase letters, digits and -, each starting and ending with a letter or digit, at most 63 characters in total" }}
 {{- end }}
 {{- if and .Values.workflow.httpDeny.installConfigTemplate $tpl }}
-apiVersion: v1
-kind: ConfigMap
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
 metadata:
-  name: {{ printf "config-template-%s" $tpl | quote }}
+  name: {{ $tpl | quote }}
   namespace: {{ .Release.Namespace }}
-  labels:
-    config.oam.dev/catalog: velacore-config
-    {{- /* A system-scoped template must live in vela-system. Elsewhere it stays
-           namespace-scoped next to the controller, where discovery looks. */}}
-    config.oam.dev/scope: {{ if eq .Release.Namespace "vela-system" }}system{{ else }}namespace{{ end }}
-  annotations:
-    config.oam.dev/alias: Workflow HTTP Denylist
-    config.oam.dev/description: Additional host, IP, and CIDR destinations denied for workflow HTTP requests.
-    config.oam.dev/sensitive: "false"
-data:
-  expanded-writer: |
-    nacos: null
+spec:
+  {{- /* A system-scoped template must live in vela-system. Elsewhere it stays
+         namespace-scoped next to the controller, where discovery looks. */}}
+  scope: {{ if eq .Release.Namespace "vela-system" }}system{{ else }}namespace{{ end }}
+  sensitive: false
+  alias: Workflow HTTP Denylist
+  description: Additional host, IP, and CIDR destinations denied for workflow HTTP requests.
   template: |
 {{ .Files.Get "config-templates/workflow-http-deny.cue" | replace "vela-core-http-deny" $tpl | indent 4 }}
 ---

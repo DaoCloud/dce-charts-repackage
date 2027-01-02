@@ -10,6 +10,7 @@ metadata:
   name: apply-terraform-provider
   namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  #{{ include "definitionRestrictions" (dict "name" "apply-terraform-provider" "kind" "WorkflowStepDefinition" "root" $) }}
   schematic:
     cue:
       template: |
@@ -104,6 +105,7 @@ spec:
         	tenantID:       string
         	clientID:       string
         	clientSecret:   string
+        	type:           "azure"
         	name:           *"azure-provider" | string
         }
         #BaiduProvider: {

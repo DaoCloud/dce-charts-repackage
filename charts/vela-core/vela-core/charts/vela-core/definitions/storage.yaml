@@ -14,6 +14,7 @@ spec:
     - daemonsets.apps
     - jobs.batch
   podDisruptive: true
+  #{{ include "definitionRestrictions" (dict "name" "storage" "kind" "TraitDefinition" "root" $) }}
   schematic:
     cue:
       template: |
@@ -66,14 +67,12 @@ spec:
         ]
 
         volumeMountsList: [
-        	if parameter.pvc != _|_ for v in parameter.pvc {
-        		if v.volumeMode == "Filesystem" {
-        			{
-        				name:      "pvc-" + v.name
-        				mountPath: v.mountPath
-        				if v.subPath != _|_ {
-        					subPath: v.subPath
-        				}
+        	if parameter.pvc != _|_ for v in parameter.pvc if v.volumeMode == "Filesystem" {
+        		{
+        			name:      "pvc-" + v.name
+        			mountPath: v.mountPath
+        			if v.subPath != _|_ {
+        				subPath: v.subPath
         			}
         		}
         	},
@@ -84,6 +83,9 @@ spec:
         			if v.subPath != _|_ {
         				subPath: v.subPath
         			}
+        			if v.readOnly {
+        				readOnly: true
+        			}
         		}
         	},
         	if parameter.secret != _|_ for v in parameter.secret if v.mountPath != _|_ {
@@ -92,6 +94,9 @@ spec:
         			mountPath: v.mountPath
         			if v.subPath != _|_ {
         				subPath: v.subPath
+        			}
+        			if v.readOnly {
+        				readOnly: true
         			}
         		}
         	},
@@ -163,18 +168,11 @@ spec:
         	},
         ] | []
 
-        deDupVolumesArray: [
-        	for val in [
-        		for i, vi in volumesList {
-        			for j, vj in volumesList if j < i && vi.name == vj.name {
-        				_ignore: true
-        			}
-        			vi
-        		},
-        	] if val._ignore == _|_ {
-        		val
-        	},
-        ]
+        // The first volume of each name, in the order the names first appear. Positions are grouped
+        // by name, so no pair of volumes is compared; each kept volume is read back from volumesList
+        // by index.
+        _volumesAtByName: {for i, v in volumesList {(v.name): "\(i)": i}}
+        deDupVolumesArray: [for _, at in _volumesAtByName {volumesList[[for _, i in at {i}][0]]}]
 
         patch: spec: template: spec: {
         	// +patchKey=name
@@ -225,7 +223,7 @@ spec:
         						dataSource: v.dataSource
         					}
         					if v.selector != _|_ {
-        						dataSource: v.selector
+        						selector: v.selector
         					}
         				}
         			}
@@ -266,11 +264,14 @@ spec:
         parameter: {
         	// +usage=Declare pvc type storage
         	pvc?: [...{
-        		name:        string
-        		mountOnly:   *false | bool
-        		mountPath:   string
-        		subPath?:    string
-        		volumeMode:  *"Filesystem" | string
+        		name:      string
+        		mountOnly: *false | bool
+        		mountPath: string
+        		// +ui:advanced
+        		subPath?: string
+        		// +ui:advanced
+        		volumeMode: *"Filesystem" | string
+        		// +ui:advanced
         		volumeName?: string
         		accessModes: *["ReadWriteOnce"] | [...string]
         		storageClassName?: string
@@ -278,23 +279,26 @@ spec:
         			requests: storage: =~"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$"
         			limits?: storage:  =~"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$"
         		}
+        		// +ui:advanced
         		dataSourceRef?: {
         			name:     string
         			kind:     string
         			apiGroup: string
         		}
+        		// +ui:advanced
         		dataSource?: {
         			name:     string
         			kind:     string
         			apiGroup: string
         		}
+        		// +ui:advanced
         		selector?: {
         			matchLabels?: [string]: string
-        			matchExpressions?: {
-        				key: string
-        				values: [...string]
+        			matchExpressions?: [...{
+        				key:      string
         				operator: string
-        			}
+        				values?: [...string]
+        			}]
         		}
         	}]
 
@@ -310,11 +314,15 @@ spec:
         			envName:      string
         			configMapKey: string
         		}]
-        		mountPath?:  string
-        		subPath?:    string
+        		mountPath?: string
+        		// +ui:advanced
+        		subPath?: string
+        		// +ui:advanced
         		defaultMode: *420 | int
-        		readOnly:    *false | bool
+        		// +ui:advanced
+        		readOnly: *false | bool
         		data?: {...}
+        		// +ui:advanced
         		items?: [...{
         			key:  string
         			path: string
@@ -334,12 +342,16 @@ spec:
         			envName:   string
         			secretKey: string
         		}]
-        		mountPath:   string
-        		subPath?:    string
+        		mountPath: string
+        		// +ui:advanced
+        		subPath?: string
+        		// +ui:advanced
         		defaultMode: *420 | int
-        		readOnly:    *false | bool
+        		// +ui:advanced
+        		readOnly: *false | bool
         		stringData?: {...}
         		data?: {...}
+        		// +ui:advanced
         		items?: [...{
         			key:  string
         			path: string
