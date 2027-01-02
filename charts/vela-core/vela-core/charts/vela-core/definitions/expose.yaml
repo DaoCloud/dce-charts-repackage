@@ -11,7 +11,9 @@ spec:
   appliesToWorkloads:
     - deployments.apps
     - statefulsets.apps
+    - daemonsets.apps
   podDisruptive: false
+  #{{ include "definitionRestrictions" (dict "name" "expose" "kind" "TraitDefinition" "root" $) }}
   schematic:
     cue:
       template: |
@@ -96,7 +98,9 @@ spec:
   status:
     customStatus: |-
       service: context.outputs.service
-      message: *"" | string
+      if service.spec.type != "ClusterIP" && service.spec.type != "LoadBalancer" {
+      	message: ""
+      }
       if service.spec.type == "ClusterIP" {
       	message: "ClusterIP: \(service.spec.clusterIP)"
       }
